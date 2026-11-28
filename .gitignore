@@ -6,6 +6,11 @@ out/
 # Local Minecraft run & log directories
 run/
 logs/
+jcraft_visual_shots/
+*.log
+hs_err_pid*.log
+*.tmp
+*.bak
 
 # IDE metadata
 .idea/
