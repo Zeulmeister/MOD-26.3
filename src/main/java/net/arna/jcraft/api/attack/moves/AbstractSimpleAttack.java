@@ -51,7 +51,9 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -900,8 +902,17 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
             }
         }
 
-        // Only wide-radius slam attacks splash lightly onto unobstructed face-tangent neighbors (never behind the hit block).
-        if (hitboxSize >= 2.2f && strength > 0.0f) {
+        if (attacker.getBaseEntity() instanceof StandEntity<?, ?>) {
+            if (!breakages.isEmpty()) {
+                for (final BlockPos neighbor : visibleImpactNeighbors(level, attacker, hit)) {
+                    if (!mayBreak(user, neighbor)) continue;
+                    final float damage = JBlockBreaker.calcBreakage(level, neighbor, strength);
+                    if (damage > 0.0f) {
+                        breakages.put(com.mojang.datafixers.util.Pair.of(neighbor, hitFace), damage);
+                    }
+                }
+            }
+        } else if (hitboxSize >= 2.2f && strength > 0.0f) {
             final Vec3 eyePos = getAimOrigin(attacker);
             final Vec3 aimDir = getAimDirection(attacker);
             final Vec3 hitLoc = hit.getLocation();
@@ -933,6 +944,37 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
         if (!breakages.isEmpty()) {
             JBlockBreaker.setBreakStateDirectional(level, user, breakages);
         }
+    }
+
+    protected static List<BlockPos> visibleImpactNeighbors(final Level level, final IAttacker<?, ?> attacker,
+            final BlockHitResult hit) {
+        final Entity aimEntity = attacker.isRemote() ? attacker.getBaseEntity() : attacker.getUserOrThrow();
+        final Vec3 eyePos = getAimOrigin(attacker);
+        final BlockPos pos = hit.getBlockPos();
+        final Direction face = hit.getDirection();
+        final Vec3 center = Vec3.atCenterOf(pos);
+        final Vec3 point = hit.getLocation();
+        // Choose the four blocks around the nearest corner of the impacted face.
+        final int dx = point.x < center.x ? -1 : 1;
+        final int dy = point.y < center.y ? -1 : 1;
+        final int dz = point.z < center.z ? -1 : 1;
+        final boolean onWall = face.getAxis() != Direction.Axis.Y;
+        final BlockPos first = face.getAxis() == Direction.Axis.X ? pos.offset(0, 0, dz) : pos.offset(dx, 0, 0);
+        final BlockPos second = onWall ? pos.offset(0, dy, 0) : pos.offset(0, 0, dz);
+        final BlockPos diagonal = first.offset(second.subtract(pos));
+        // Sample just inside the impacted surface, including partial-height blocks.
+        final Vec3 normal = Vec3.atLowerCornerOf(face.getUnitVec3i());
+        final Vec3 surfaceOffset = normal.scale(point.subtract(center).dot(normal) - 0.001);
+        final List<BlockPos> neighbors = new ArrayList<>(3);
+        for (final BlockPos neighbor : List.of(first, second, diagonal)) {
+            final Vec3 sample = Vec3.atCenterOf(neighbor).add(surfaceOffset);
+            final BlockHitResult visible = level.clip(new ClipContext(eyePos, sample,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, aimEntity));
+            if (visible.getType() == HitResult.Type.BLOCK && visible.getBlockPos().equals(neighbor)) {
+                neighbors.add(neighbor);
+            }
+        }
+        return neighbors;
     }
 
     protected float getBreakage(A attacker, Level level, BlockPos pos, AABB box) {

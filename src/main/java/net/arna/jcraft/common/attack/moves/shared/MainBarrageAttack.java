@@ -95,7 +95,16 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
             final ServerLevel serverWorld = (ServerLevel) user.level();
             final net.minecraft.world.phys.BlockHitResult hit = raycastAimedBlock(serverWorld, attacker, 4.5);
             if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
-                tryBreak(serverWorld, hit.getBlockPos(), user);
+                final BlockPos center = hit.getBlockPos();
+                if (canMine(serverWorld, center, user)) {
+                    final var neighbors = visibleImpactNeighbors(serverWorld, attacker, hit);
+                    serverWorld.destroyBlock(center, true, user);
+                    for (final BlockPos neighbor : neighbors) {
+                        if (canMine(serverWorld, neighbor, user)) {
+                            serverWorld.destroyBlock(neighbor, true, user);
+                        }
+                    }
+                }
             }
         }
 
@@ -111,10 +120,9 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
         return targets;
     }
 
-    private void tryBreak(final ServerLevel world, final BlockPos pos, final LivingEntity user) {
-        if (mayBreak(user, pos, b -> b.getBlock().defaultDestroyTime() <= mineableHardness)) {
-            world.destroyBlock(pos, true, user);
-        }
+    private boolean canMine(final ServerLevel world, final BlockPos pos, final LivingEntity user) {
+        return mayBreak(user, pos, state -> state.getDestroySpeed(world, pos) >= 0
+                && state.getBlock().defaultDestroyTime() <= mineableHardness);
     }
 
     @Override

@@ -4,6 +4,14 @@ Todas as principais evoluções e correções implementadas na edição **Superi
 
 ---
 
+## 2026-11-29 — Socos e barragem de mineração em área (Fabric 26.3)
+
+- Os socos de todos os Stands que usam a quebra comum aplicam a força do golpe ao bloco na mira e a até três vizinhos visíveis. Eles formam um quadrado 2×2 na face atingida. O canto mais próximo da mira define quais vizinhos entram na área. Cada bloco recebe dano conforme sua dureza.
+- A barragem de mineração também pode quebrar esse quadrado. Ela calcula a visibilidade antes de remover o primeiro bloco e verifica o limite de dureza em cada posição. O Star Breaker mantém sua área própria de 3×3.
+- **Para voltar na instância JOJO**, feche o Minecraft e copie o arquivo de antes do teste de `backups/jcraft/pre-socos-2x2-D7BBF733/jcraft-fabric-26.3.jar` para `mods/jcraft-fabric-26.3.jar`, substituindo o atual. Os caminhos são relativos à pasta da instância. A troca de JAR vale para os próximos golpes. Para restaurar terreno já quebrado, use um backup do mundo.
+- **Para voltar no código**, a revisão imediatamente anterior é `9764596`. Para desfazer só esta atualização em uma branch compartilhada, use `git revert <commit-da-correção>` com o hash do commit que adicionou esta entrada.
+- SHA-256 do JAR de teste publicado e instalado em JOJO: `3299D1A25B0897F7F2240DE0F53449F282C33B9AA076923AB428DEC003C84E59`.
+
 ## `[2.0.0+26.3]` — Atualizado até o commit `49ba1ed` (2026-11-28)
 
 ### Mira pela Crosshair, Quebra de Blocos & Oclusão (`49ba1ed`)
