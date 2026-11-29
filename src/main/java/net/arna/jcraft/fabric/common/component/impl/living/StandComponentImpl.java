@@ -5,12 +5,10 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
-import lombok.NonNull;
 import net.arna.jcraft.common.component.impl.living.CommonStandComponentImpl;
 import net.arna.jcraft.fabric.common.component.JComponents;
 import net.arna.jcraft.fabric.common.component.living.StandComponent;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
@@ -39,15 +37,11 @@ public class StandComponentImpl extends CommonStandComponentImpl implements Stan
 
     @Override
     public void applySyncPacket(RegistryFriendlyByteBuf buf) {
-        StandComponent.super.applySyncPacket(buf);
-
         super.applySyncPacket(buf);
     }
 
     @Override
     public void writeSyncPacket(RegistryFriendlyByteBuf buf, ServerPlayer recipient) {
-        StandComponent.super.writeSyncPacket(buf, recipient);
-
         super.writeSyncPacket(buf, recipient);
     }
 }

@@ -1,5 +1,6 @@
 package net.arna.jcraft.common.debug;
 
+import dev.architectury.event.events.common.TickEvent;
 import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.attack.enums.MoveClass;
 import net.arna.jcraft.api.attack.enums.MoveInputType;
@@ -113,6 +114,12 @@ public final class AllStandsRuntimeDiagnostic {
     }
 
     private AllStandsRuntimeDiagnostic() {}
+
+    public static void register() {
+        if (ENABLED) {
+            TickEvent.SERVER_POST.register(AllStandsRuntimeDiagnostic::tick);
+        }
+    }
 
     public static void tick(final MinecraftServer server) {
         if (!ENABLED || finished) {
@@ -406,7 +413,7 @@ public final class AllStandsRuntimeDiagnostic {
                 anubisNpc.discard();
 
                 JCraft.LOGGER.info("[ALLSTANDS-DEBUG] === Phase 6: Combat & Game Feel Live Verification ===");
-                // 1. Safe Micro-Hitstop: active only when ENABLE_HITSTOP=true, ignores barrages (<6 dmg), never overwrites longer TS
+                // 1. Decoupled Micro-Hitstop: active only when ENABLE_HITSTOP=true, ignores barrages (<6 dmg), never freezes attacker or sets TimeStop ticks
                 boolean prevHitstop = net.arna.jcraft.common.config.JServerConfig.ENABLE_HITSTOP.getValue();
                 try {
                     net.arna.jcraft.common.config.JServerConfig.ENABLE_HITSTOP.setValue(true);
@@ -416,21 +423,37 @@ public final class AllStandsRuntimeDiagnostic {
 
                     // Light/barrage hit (< 6.0 dmg) must not apply hitstop
                     net.arna.jcraft.api.Attacks.tryApplyHitstop(user, hitVictim, 2.5f);
-                    int lightTicks = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getTicks()).orElse(-1);
-                    assertTrue(lightTicks == 0, "Barrage/light hit (< 6.0 dmg) applies 0 hitstop ticks (got=" + lightTicks + ")");
+                    int lightHitstop = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getHitstopTicks()).orElse(-1);
+                    int lightTs = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getTicks()).orElse(-1);
+                    assertTrue(lightHitstop == 0 && lightTs == 0,
+                            "Barrage/light hit (< 6.0 dmg) applies 0 hitstop & 0 TS ticks (hitstop=" + lightHitstop + ", ts=" + lightTs + ")");
 
-                    // Heavy hit (12.0 dmg) applies 3 ticks of micro-hitstop
+                    // Heavy hit (12.0 dmg) applies 3 hitstopTicks ONLY on victim, never Time Stop ticks or attacker freeze
                     net.arna.jcraft.api.Attacks.tryApplyHitstop(user, hitVictim, 12.0f);
-                    int heavyTicks = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getTicks()).orElse(-1);
-                    assertTrue(heavyTicks == 3, "Heavy hit (12.0 dmg) applies 3 micro-hitstop ticks (got=" + heavyTicks + ")");
+                    int heavyHitstop = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getHitstopTicks()).orElse(-1);
+                    int heavyTs = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getTicks()).orElse(-1);
+                    int attackerHitstop = JComponentPlatformUtils.getTimeStopData(user).map(d -> d.getHitstopTicks()).orElse(-1);
+                    assertTrue(heavyHitstop == 3 && heavyTs == 0 && !net.arna.jcraft.common.util.JUtils.isAffectedByTimeStop(hitVictim),
+                            "Heavy hit applies 3 decoupled hitstopTicks without TS flag (hitstop=" + heavyHitstop + ", ts=" + heavyTs + ")");
+                    assertTrue(attackerHitstop == 0 && !net.arna.jcraft.common.util.JUtils.isInHitstop(user),
+                            "Attacker is NOT frozen by victim hitstop (attackerHitstop=" + attackerHitstop + ")");
 
-                    // Must NEVER overwrite an existing longer Time Stop (e.g. 60 ticks)
-                    JComponentPlatformUtils.getTimeStopData(hitVictim).ifPresent(d -> d.setTicks(60));
+                    // Must NEVER disturb an active Time Stop (e.g. 60 ticks)
+                    JComponentPlatformUtils.getTimeStopData(hitVictim).ifPresent(d -> {
+                        d.setHitstopTicks(0);
+                        d.setTicks(60);
+                    });
                     net.arna.jcraft.api.Attacks.tryApplyHitstop(user, hitVictim, 18.0f);
                     int preservedTs = JComponentPlatformUtils.getTimeStopData(hitVictim).map(d -> d.getTicks()).orElse(-1);
-                    assertTrue(preservedTs == 60, "Hitstop must never shorten an active Time Stop (got=" + preservedTs + ")");
-                    JComponentPlatformUtils.getTimeStopData(hitVictim).ifPresent(d -> d.setTicks(0));
-                    JComponentPlatformUtils.getTimeStopData(user).ifPresent(d -> d.setTicks(0));
+                    assertTrue(preservedTs == 60, "Hitstop must never overwrite an active Time Stop (got=" + preservedTs + ")");
+                    JComponentPlatformUtils.getTimeStopData(hitVictim).ifPresent(d -> {
+                        d.setTicks(0);
+                        d.setHitstopTicks(0);
+                    });
+                    JComponentPlatformUtils.getTimeStopData(user).ifPresent(d -> {
+                        d.setTicks(0);
+                        d.setHitstopTicks(0);
+                    });
                     hitVictim.discard();
                 } finally {
                     net.arna.jcraft.common.config.JServerConfig.ENABLE_HITSTOP.setValue(prevHitstop);
@@ -817,6 +840,33 @@ public final class AllStandsRuntimeDiagnostic {
                             assertTrue(pointBlankHits.contains(occludedTarget),
                                     "6.5 Point-blank unobstructed mob in crosshair IS hit cleanly by Origin.LIGHT");
 
+                            // 6.6 P1 checks: RangerSpec in SPEC_CLASSES, Origin Time Erase immunity in Timestops, Gravity UP aim, and Origin onMoveSetReload
+                            assertTrue(JCraft.SPEC_CLASSES.contains(net.arna.jcraft.common.spec.RangerSpec.class),
+                                    "6.6a JCraft.SPEC_CLASSES includes RangerSpec.class");
+                            ((net.arna.jcraft.common.entity.stand.OriginEntity) origin).setTETime(10);
+                            assertTrue(!net.arna.jcraft.common.tickable.Timestops.TIMESTOP_PREDICATE.test(user),
+                                    "6.6b Timestops.TIMESTOP_PREDICATE excludes any active ITimeEraseCapable stand (including Origin)");
+                            ((net.arna.jcraft.common.entity.stand.OriginEntity) origin).setTETime(0);
+
+                            user.setXRot(-30.0f);
+                            user.setYRot(0.0f);
+                            GravityChangerAPI.addGravity(user, new Gravity(Direction.UP, 50, 40, "p1_aim"));
+                            GravityChangerAPI.addGravity(origin, new Gravity(Direction.UP, 50, 40, "p1_aim_stand"));
+                            Vec3 aimUp = net.arna.jcraft.api.attack.moves.AbstractSimpleAttack.getAimDirection(origin);
+                            Vec3 standLookUp = origin.getLookAngle();
+                            assertTrue(aimUp.y < -0.25 && standLookUp.z > 0.9,
+                                    "6.6c Gravity UP aim points in world pitch direction without double-negation (aimUp.y=" + aimUp.y + ", standLook.z=" + standLookUp.z + ")");
+                            GravityChangerAPI.clearGravity(user);
+                            GravityChangerAPI.clearGravity(origin);
+                            user.setXRot(0.0f);
+
+                            CommonStandComponent reloadComp = JComponentPlatformUtils.getStandComponent(user);
+                            reloadComp.setOriginSlot(MoveClass.LIGHT, "jcraft:star_platinum#light");
+                            ((OriginEntity) origin).onMoveSetReload(OriginEntity.MOVESET);
+                            assertTrue(((OriginEntity) origin).getEquippedSkill(MoveClass.LIGHT) != null
+                                            && "jcraft:star_platinum#light".equals(((OriginEntity) origin).getEquippedSkill(MoveClass.LIGHT).id()),
+                                    "6.6d OriginEntity.onMoveSetReload rebuilds and preserves custom Origin loadout");
+
                             origin.desummon();
                         }
                     } finally {
@@ -833,6 +883,16 @@ public final class AllStandsRuntimeDiagnostic {
                         net.arna.jcraft.common.config.JServerConfig.BLOCK_BREAKAGE_MULTIPLIER.setValue(prevBlockBreakMult);
                     }
                 }
+
+                // P2 Balance checks: Origin requires evolution, is mob-blacklisted, and TWOH + Requiem Arrow -> Origin
+                assertTrue(OriginEntity.DATA.isEvolution(), "P2 OriginEntity.DATA.isEvolution() is true");
+                assertTrue(net.arna.jcraft.api.stand.StandTypeUtil.isIn(JStandTypeRegistry.ORIGIN.get(),
+                        net.arna.jcraft.api.registry.JTagRegistry.MOB_STAND_BLACKLIST, server.registryAccess()),
+                        "P2 Origin is in MOB_STAND_BLACKLIST tag");
+                assertTrue(net.arna.jcraft.common.util.EvolutionItemHandler.getEvolutionsFor(JStandTypeRegistry.THE_WORLD_OVER_HEAVEN.get())
+                                .stream().anyMatch(e -> e.target() == JStandTypeRegistry.ORIGIN.get()
+                                        && e.item() == JItemRegistry.REQUIEM_ARROW.get()),
+                        "P2 TWOH + Requiem Arrow evolves into Origin");
 
                 finish(server);
             }

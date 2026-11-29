@@ -64,6 +64,9 @@ public final class JCraftConfigScreen extends Screen {
     private int panelH;
     private int bodyTop;
     private int bodyBottom;
+    private final List<Button> rowWidgets = new ArrayList<>();
+    private Button prevBtn;
+    private Button nextBtn;
 
     private record ButtonSpec(String label, int width, Runnable action, boolean active) {}
 
@@ -652,52 +655,21 @@ public final class JCraftConfigScreen extends Screen {
         this.bodyBottom = footerTop - 4;
         this.rowsPerPage = Math.max(4, Math.min(8, (this.bodyBottom - this.bodyTop) / ROW_H));
 
-        List<ConfigRow> activeRows = tabs.get(activeTab);
-        int maxStart = Math.max(0, activeRows.size() - rowsPerPage);
-        this.scrollOffset = Mth.clamp(this.scrollOffset, 0, maxStart);
-
-        int endIdx = Math.min(activeRows.size(), scrollOffset + rowsPerPage);
-        int ctrlRight = this.panelLeft + this.panelW - 10;
-
-        for (int i = scrollOffset; i < endIdx; i++) {
-            ConfigRow row = activeRows.get(i);
-            int rowY = bodyTop + (i - scrollOffset) * ROW_H;
-            List<ButtonSpec> specs = row.controls().get();
-            int gap = 2;
-            int totalSpecW = specs.stream().mapToInt(ButtonSpec::width).sum() + Math.max(0, specs.size() - 1) * gap;
-            int bx = ctrlRight - totalSpecW;
-
-            for (ButtonSpec spec : specs) {
-                Button btn = Button.builder(Component.literal(spec.label()), b -> {
-                    spec.action().run();
-                    this.init();
-                }).bounds(bx, rowY + 1, spec.width(), 16).build();
-                btn.active = spec.active();
-                this.addRenderableWidget(btn);
-                bx += spec.width() + gap;
-            }
-        }
-
         // Bottom controls row 1: Prev Page, Next Page, Server Cloth UI, Client Cloth UI
-        int totalPages = Math.max(1, (int) Math.ceil(activeRows.size() / (double) rowsPerPage));
-        int currentPage = Math.min(totalPages, (scrollOffset / rowsPerPage) + 1);
         int footW = this.panelW - 16;
         int navW = Math.min(58, (footW - 16) / 6);
         int clothW = (footW - navW * 2 - 48) / 2;
 
-        Button prevBtn = Button.builder(Component.translatable("jcraft.config.nav.prev"), b -> {
-            scrollOffset = Math.max(0, scrollOffset - rowsPerPage);
-            this.init();
-        }).bounds(this.panelLeft + 8, footerTop, navW, 18).build();
-        prevBtn.active = scrollOffset > 0;
-        this.addRenderableWidget(prevBtn);
+        this.prevBtn = Button.builder(Component.translatable("jcraft.config.nav.prev"), b -> scrollRows(-rowsPerPage))
+                .bounds(this.panelLeft + 8, footerTop, navW, 18).build();
+        this.addRenderableWidget(this.prevBtn);
 
-        Button nextBtn = Button.builder(Component.translatable("jcraft.config.nav.next"), b -> {
-            scrollOffset = Math.min(maxStart, scrollOffset + rowsPerPage);
-            this.init();
-        }).bounds(this.panelLeft + 12 + navW, footerTop, navW, 18).build();
-        nextBtn.active = scrollOffset < maxStart;
-        this.addRenderableWidget(nextBtn);
+        this.nextBtn = Button.builder(Component.translatable("jcraft.config.nav.next"), b -> scrollRows(rowsPerPage))
+                .bounds(this.panelLeft + 12 + navW, footerTop, navW, 18).build();
+        this.addRenderableWidget(this.nextBtn);
+
+        this.rowWidgets.clear();
+        rebuildRowWidgets();
 
         int clothStartX = this.panelLeft + this.panelW - 8 - clothW * 2 - 4;
         this.addRenderableWidget(Button.builder(Component.translatable("jcraft.config.cloth.server"), b -> {
@@ -724,6 +696,47 @@ public final class JCraftConfigScreen extends Screen {
                 .build());
     }
 
+    private void rebuildRowWidgets() {
+        for (Button btn : this.rowWidgets) {
+            this.removeWidget(btn);
+        }
+        this.rowWidgets.clear();
+
+        List<ConfigRow> activeRows = tabs.get(activeTab);
+        int maxStart = Math.max(0, activeRows.size() - rowsPerPage);
+        this.scrollOffset = Mth.clamp(this.scrollOffset, 0, maxStart);
+
+        int endIdx = Math.min(activeRows.size(), scrollOffset + rowsPerPage);
+        int ctrlRight = this.panelLeft + this.panelW - 10;
+
+        for (int i = scrollOffset; i < endIdx; i++) {
+            ConfigRow row = activeRows.get(i);
+            int rowY = bodyTop + (i - scrollOffset) * ROW_H;
+            List<ButtonSpec> specs = row.controls().get();
+            int gap = 2;
+            int totalSpecW = specs.stream().mapToInt(ButtonSpec::width).sum() + Math.max(0, specs.size() - 1) * gap;
+            int bx = ctrlRight - totalSpecW;
+
+            for (ButtonSpec spec : specs) {
+                Button btn = Button.builder(Component.literal(spec.label()), b -> {
+                    spec.action().run();
+                    rebuildRowWidgets();
+                }).bounds(bx, rowY + 1, spec.width(), 16).build();
+                btn.active = spec.active();
+                this.rowWidgets.add(btn);
+                this.addRenderableWidget(btn);
+                bx += spec.width() + gap;
+            }
+        }
+
+        if (this.prevBtn != null) {
+            this.prevBtn.active = this.scrollOffset > 0;
+        }
+        if (this.nextBtn != null) {
+            this.nextBtn.active = this.scrollOffset < maxStart;
+        }
+    }
+
     private void switchTab(int tabIdx) {
         this.listeningKey = null;
         this.activeTab = Mth.clamp(tabIdx, 0, tabs.size() - 1);
@@ -738,7 +751,7 @@ public final class JCraftConfigScreen extends Screen {
             listeningKey = null;
             KeyMapping.resetMapping();
             saveKeyMappings();
-            this.init();
+            rebuildRowWidgets();
             return true;
         }
         return super.mouseClicked(event, doubleClick);
@@ -755,7 +768,7 @@ public final class JCraftConfigScreen extends Screen {
             listeningKey = null;
             KeyMapping.resetMapping();
             saveKeyMappings();
-            this.init();
+            rebuildRowWidgets();
             return true;
         }
         int key = event.key();
@@ -787,7 +800,7 @@ public final class JCraftConfigScreen extends Screen {
         int next = Mth.clamp(scrollOffset + delta, 0, maxStart);
         if (next != scrollOffset) {
             scrollOffset = next;
-            this.init();
+            rebuildRowWidgets();
             return true;
         }
         return false;
@@ -795,16 +808,8 @@ public final class JCraftConfigScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        List<ConfigRow> activeRows = tabs.get(activeTab);
-        int maxStart = Math.max(0, activeRows.size() - rowsPerPage);
-        if (maxStart > 0 && scrollY != 0) {
-            int delta = scrollY > 0 ? -1 : 1;
-            int next = Mth.clamp(scrollOffset + delta, 0, maxStart);
-            if (next != scrollOffset) {
-                scrollOffset = next;
-                this.init();
-                return true;
-            }
+        if (scrollY != 0 && scrollRows(scrollY > 0 ? -1 : 1)) {
+            return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }

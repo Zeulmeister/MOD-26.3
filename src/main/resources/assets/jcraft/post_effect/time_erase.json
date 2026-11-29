@@ -24,6 +24,21 @@
             "name": "ScanlineStrength",
             "type": "float",
             "value": 0.12
+          },
+          {
+            "name": "Radius",
+            "type": "float",
+            "value": 0.0
+          },
+          {
+            "name": "Time",
+            "type": "float",
+            "value": 0.0
+          },
+          {
+            "name": "TintColor",
+            "type": "vec3",
+            "value": [1.25, 0.22, 0.34]
           }
         ]
       }
@@ -43,12 +58,7 @@
           {
             "name": "ColorModulate",
             "type": "vec4",
-            "value": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
+            "value": [1.0, 1.0, 1.0, 1.0]
           }
         ]
       }

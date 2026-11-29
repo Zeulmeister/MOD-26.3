@@ -39,11 +39,26 @@ public class GravityChannel<P extends GravityPacket> {
     }
 
     public void receiveFromClient(FriendlyByteBuf buf, MinecraftServer server, ServerPlayer player) {
+        final byte[] raw = new byte[buf.readableBytes()];
+        buf.readBytes(raw);
+        server.execute(() -> {
+            if (player.isRemoved()) {
+                return;
+            }
+            try {
+                processClientPacket(new FriendlyByteBuf(Unpooled.wrappedBuffer(raw)), player);
+            } catch (RuntimeException e) {
+                JCraft.LOGGER.warn("Malformed gravity packet from {}", player.getGameProfile().name(), e);
+            }
+        });
+    }
+
+    private void processClientPacket(FriendlyByteBuf buf, ServerPlayer player) {
         P packet = packetFactory.read(buf);
         Identifier verifier = buf.readIdentifier();
-        FriendlyByteBuf verifierInfoBuf = new FriendlyByteBuf(Unpooled.buffer());
-        verifierInfoBuf.writeBytes(buf.readByteArray());
-        server.execute(() -> getGravityComponent(player).ifPresent(gc -> {
+        byte[] verifierBytes = buf.readByteArray(32768);
+        FriendlyByteBuf verifierInfoBuf = new FriendlyByteBuf(Unpooled.wrappedBuffer(verifierBytes));
+        getGravityComponent(player).ifPresent(gc -> {
             GravityVerifierRegistry.VerifierFunction<P> v = gravityVerifierRegistry.get(verifier);
             if (v != null && v.check(player, verifierInfoBuf, packet)) {
                 packet.run(gc);
@@ -51,7 +66,7 @@ public class GravityChannel<P extends GravityPacket> {
             } else {
                 sendFullStatePacket(player, PacketMode.ONLY_SELF, packet.getRotationParameters(), false);
             }
-        }));
+        });
     }
 
     public static void sendFullStatePacket(Entity entity, PacketMode mode, RotationParameters rp, boolean initialGravity) {
@@ -68,9 +83,17 @@ public class GravityChannel<P extends GravityPacket> {
 
     public void registerServerReceiver() {
         net.arna.jcraft.common.network.JNetwork.registerReceiver(NetworkManager.Side.C2S, channel, (buf, context) -> {
-            if (context.getPlayer() instanceof ServerPlayer sp && sp.level().getServer() != null) {
-                receiveFromClient(buf, sp.level().getServer(), sp);
-            }
+            final byte[] raw = new byte[buf.readableBytes()];
+            buf.readBytes(raw);
+            context.queue(() -> {
+                if (context.getPlayer() instanceof ServerPlayer sp && !sp.isRemoved() && sp.level().getServer() != null) {
+                    try {
+                        processClientPacket(new FriendlyByteBuf(Unpooled.wrappedBuffer(raw)), sp);
+                    } catch (RuntimeException e) {
+                        JCraft.LOGGER.warn("Malformed gravity packet from {}", sp.getGameProfile().name(), e);
+                    }
+                }
+            });
         });
         net.arna.jcraft.common.network.JNetwork.registerS2CPayload(channel);
     }

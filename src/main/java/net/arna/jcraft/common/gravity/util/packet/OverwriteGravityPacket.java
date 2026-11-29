@@ -21,7 +21,10 @@ public class OverwriteGravityPacket extends GravityPacket {
 
     public OverwriteGravityPacket(FriendlyByteBuf buf) {
         int listSize = buf.readInt();
-        gravityList = new ArrayList<>();
+        if (listSize < 0 || listSize > 64) {
+            throw new IllegalArgumentException("Invalid gravity list size: " + listSize);
+        }
+        gravityList = new ArrayList<>(listSize);
         for (int i = 0; i < listSize; i++) {
             gravityList.add(NetworkUtil.readGravity(buf));
         }

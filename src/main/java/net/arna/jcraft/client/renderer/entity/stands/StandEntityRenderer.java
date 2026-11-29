@@ -7,6 +7,7 @@ import lombok.NonNull;
 import mod.azure.azurelib.model.AzBone;
 import mod.azure.azurelib.render.AzRendererPipelineContext;
 import mod.azure.azurelib.render.entity.AzEntityRendererConfig;
+import mod.azure.azurelib.render.entity.AzEntityRendererPipeline;
 import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.stand.StandEntity;
 import net.arna.jcraft.api.stand.StandType;
@@ -154,8 +155,32 @@ public class StandEntityRenderer<T extends StandEntity<?, ?>> extends AbstractEn
                 JAzRenderAccess.setAlpha(pc, a);
             }
 
+            if (pc.rendererPipeline() instanceof AzEntityRendererPipeline<?> ep
+                    && ep.getRenderer() instanceof StandEntityRenderer<?> standRenderer) {
+                applyColorTint(standRenderer, pc, a);
+            }
+
             return pc;
         };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends StandEntity<?, ?>> void applyColorTint(
+            final StandEntityRenderer<?> renderer,
+            final AzRendererPipelineContext<UUID, T> pc,
+            final float alpha) {
+        final StandEntityRenderer<T> typed = (StandEntityRenderer<T>) renderer;
+        final T stand = pc.animatable();
+        final int cur = pc.renderColor();
+        final float curR = ((cur >>> 16) & 0xFF) / 255.0f;
+        final float curG = ((cur >>> 8) & 0xFF) / 255.0f;
+        final float curB = (cur & 0xFF) / 255.0f;
+        final float newR = Mth.clamp(typed.getRed(stand, curR, alpha), 0.0f, 1.0f);
+        final float newG = Mth.clamp(typed.getGreen(stand, curG, alpha), 0.0f, 1.0f);
+        final float newB = Mth.clamp(typed.getBlue(stand, curB, alpha), 0.0f, 1.0f);
+        if (newR != curR || newG != curG || newB != curB) {
+            JAzRenderAccess.setRenderColorRgb(pc, newR, newG, newB);
+        }
     }
 
     /*

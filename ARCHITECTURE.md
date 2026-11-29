@@ -11,9 +11,9 @@ The project uses a single Fabric Loom 1.19.4 module targeting Minecraft `26.3` (
 | Package Root | Environment | Responsibility |
 | :--- | :---: | :--- |
 | `net.arna.jcraft.api` | Common (`*`) | Public registries (`JStandTypeRegistry`, `JMoveTypeRegistry`, `JItemRegistry`, `JSoundRegistry`, `JMenuRegistry`), combat API (`Attacks`, `IAttacker`, `StandEntity`), server config primitives. |
-| `net.arna.jcraft.common` | Common (`*`) | Entities, Stands, Specs, Moves, AI, directional gravity physics (`common.gravity`), `JServerConfig`, packets, events, recipes, and headless server runtime diagnostics (`common.debug`). |
+| `net.arna.jcraft.common` | Common (`*`) | Entities, Stands, Specs, Moves, AI, directional gravity physics (`common.gravity`), `JServerConfig`, packets, events, and recipes. |
 | `net.arna.jcraft.fabric` | Common (`*`) | Fabric entrypoints (`JCraftFabric`), Cardinal Components implementations (`fabric.common.component`), TerraBlender region hook (`JTerraFabric`). |
-| `net.arna.jcraft.client` / `net.arna.jcraft.fabric.client` | Client only | AzureLib entity & armor renderers, RenderPearl 26.3 `post_effect` shaders & SkyBox renderer (`SkyBoxManager`), HUDs (`JCraftAbilityHud`, `JoJoAnimeHudRenderer`, `JCraftHudOverlay`), screens (`JCraftConfigScreen`, `StandGuideScreen`, `JoJoRadialWheelScreen`), and GPU visual diagnostic (`ClientVisualDiagnostic`). |
+| `net.arna.jcraft.client` / `net.arna.jcraft.fabric.client` | Client only | AzureLib entity & armor renderers, RenderPearl 26.3 `post_effect` shaders & SkyBox renderer (`SkyBoxManager`), HUDs (`JCraftAbilityHud`, `JoJoAnimeHudRenderer`, `JCraftHudOverlay`), screens (`JCraftConfigScreen`, `StandGuideScreen`, `JoJoRadialWheelScreen`). |
 | `net.arna.jcraft.mixin` / `mixin.client` | Split (`jcraft.mixins.json`) | 38 Java 25 Mixins split cleanly between `mixins` (common/server) and `client`. |
 
 ### Dedicated-Server Isolation Gate (ASM Bytecode Enforced)
@@ -55,7 +55,8 @@ All client-only visual callbacks cross the boundary via `JCraft.getClientEntityH
 
 - **Reproducible JARs:** `build.gradle` configures `preserveFileTimestamps = false` and `reproducibleFileOrder = true` for deterministic SHA-256 artifacts, with `-Xlint:removal` enabled on `JavaCompile`.
 - **Gradle Tasks:**
-  - `./gradlew build` / `./gradlew check` / `./gradlew test` — compiles with Java 25, validates `jcraft.classtweaker`, builds the self-contained Jar-in-Jar artifact, and runs `:verifyMod`.
+  - `./gradlew test` and its alias `:verifyMod` run the JUnit 5 suite, including the ASM dedicated-server gate. `check` includes the suite and `build` also packages the standalone mod. Use `jar -Pslim=true` for the variant with external Fabric API.
+  - The `diagnostics` source set is a development-only Fabric mod loaded by Loom's client and server runs. Its tick entrypoints and classes are excluded from both distributions.
   - `./gradlew deployMod -Pjcraft.deploy.targets="path1;path2"` — builds, deploys to the repository root and custom targets, and verifies identical SHA-256 checksums.
 - **Verification Layers:**
   1. **Offline Gate (`:verifyMod` / CI):** 3,700+ assertions covering JSON assets, Mixins, ASM Dedicated-Server isolation, physics/combat math, content/balance, UI/UX, and build hygiene.

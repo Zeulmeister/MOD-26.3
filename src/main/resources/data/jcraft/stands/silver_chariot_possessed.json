@@ -1,4 +1,5 @@
 {
+  "obtainable": false,
   "idle_rotation": 225.0,
   "info": {
     "con_count": 3,

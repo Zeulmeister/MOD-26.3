@@ -24,6 +24,11 @@ public final class MuzzleTracker {
         return positions(hand).get(shooterId);
     }
 
+    public static void clear() {
+        MAIN_HAND.clear();
+        OFF_HAND.clear();
+    }
+
     private static Map<UUID, Vec3> positions(InteractionHand hand) {
         return hand == InteractionHand.MAIN_HAND ? MAIN_HAND : OFF_HAND;
     }

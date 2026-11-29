@@ -140,15 +140,6 @@ public class JServerEvents {
         FrameDataRequests.tick();
         MagneticFields.tick();
         RazorCoughs.tick();
-        if (net.arna.jcraft.common.debug.SptwRuntimeDiagnostic.ENABLED) {
-            net.arna.jcraft.common.debug.SptwRuntimeDiagnostic.tick(server);
-        }
-        if (net.arna.jcraft.common.debug.NonStandRuntimeDiagnostic.ENABLED) {
-            net.arna.jcraft.common.debug.NonStandRuntimeDiagnostic.tick(server);
-        }
-        if (net.arna.jcraft.common.debug.AllStandsRuntimeDiagnostic.ENABLED) {
-            net.arna.jcraft.common.debug.AllStandsRuntimeDiagnostic.tick(server);
-        }
 
         // Player logic (cooldown handling, GunAiming guard, and DamageTimer counting)
         for (ServerPlayer player : JUtils.all(server)) {

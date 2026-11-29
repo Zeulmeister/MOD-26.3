@@ -33,4 +33,14 @@ public class CrimsonShaderHandler extends StandShaderHandler {
             shouldRender = false;
         }
     }
+
+    public void reset() {
+        ticks = 0;
+        effectLength = 0;
+        prevRadius = 0f;
+        radius = 0f;
+        shouldRender = false;
+        renderingEffect = false;
+        shaderSourceEntity = null;
+    }
 }

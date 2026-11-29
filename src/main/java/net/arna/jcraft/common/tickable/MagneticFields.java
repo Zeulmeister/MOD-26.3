@@ -175,4 +175,8 @@ public class MagneticFields {
         fields.add(field);
         return field;
     }
+
+    public static void clearAll() {
+        fields.clear();
+    }
 }

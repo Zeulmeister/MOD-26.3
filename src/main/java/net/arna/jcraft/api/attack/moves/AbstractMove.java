@@ -970,12 +970,7 @@ public abstract class AbstractMove<T extends AbstractMove<T, A>, A extends IAtta
      * @return The rotation vector for the given attacker
      */
     public static Vec3 getRotVec(final IAttacker<?, ?> attacker) {
-        Vec3 rotVec = attacker.getBaseEntity().getLookAngle();
-        if (GravityChangerAPI.getGravityDirection(attacker.getUserOrThrow()) == Direction.UP) {
-            rotVec = new Vec3(rotVec.x, -rotVec.y, rotVec.z);
-        }
-
-        return rotVec;
+        return attacker.getBaseEntity().getLookAngle();
     }
 
     /**

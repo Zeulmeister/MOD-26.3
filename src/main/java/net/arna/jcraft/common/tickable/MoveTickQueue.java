@@ -36,6 +36,12 @@ public class MoveTickQueue {
         move.activeTick(attacker, moveStun);
     }
 
+    public static void clearAll() {
+        synchronized (queue) {
+            queue.clear();
+        }
+    }
+
     private record MoveTick<A extends IAttacker<? extends A, ?>>(A attacker, AbstractMove<?, ? super A> move, int moveStun) {
         public void tick() {
             move.activeTick(attacker, moveStun);

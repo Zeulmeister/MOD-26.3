@@ -8,6 +8,7 @@ import net.arna.jcraft.api.attack.moves.BlockMarkerMove;
 import net.arna.jcraft.api.component.living.CommonMiscComponent;
 import net.arna.jcraft.common.entity.stand.MetallicaEntity;
 import net.arna.jcraft.api.registry.JSoundRegistry;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
@@ -218,6 +219,11 @@ public abstract class CommonMiscComponentImpl implements CommonMiscComponent {
     }
 
     public void writeSyncPacket(FriendlyByteBuf buf, ServerPlayer recipient) {
+        Vec3.STREAM_CODEC.encode(buf, desiredVelocity);
+        buf.writeVarInt(damageTimer);
+        buf.writeFloat(metallicaIron);
+        buf.writeFloat(aerosmithOverheat);
+        buf.writeNullable(slavedTo, UUIDUtil.STREAM_CODEC);
         buf.writeVarInt(armoredHitTicks);
         buf.writeVarInt(stuckKnifeCount);
         buf.writeFloat(attackSpeedMult);
@@ -230,6 +236,11 @@ public abstract class CommonMiscComponentImpl implements CommonMiscComponent {
     }
 
     public void applySyncPacket(FriendlyByteBuf buf) {
+        desiredVelocity = Vec3.STREAM_CODEC.decode(buf);
+        damageTimer = buf.readVarInt();
+        metallicaIron = buf.readFloat();
+        aerosmithOverheat = buf.readFloat();
+        slavedTo = buf.readNullable(UUIDUtil.STREAM_CODEC);
         armoredHitTicks = buf.readVarInt();
         stuckKnifeCount = buf.readVarInt();
         attackSpeedMult = buf.readFloat();

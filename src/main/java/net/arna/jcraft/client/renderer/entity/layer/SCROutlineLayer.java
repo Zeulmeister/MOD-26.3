@@ -11,6 +11,8 @@ import net.fabricmc.api.Environment;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Mth;
 
 import java.util.List;
 import java.util.UUID;
@@ -23,11 +25,13 @@ public class SCROutlineLayer extends AbstractRenderLayer<ChariotRequiemEntity> {
 
     @Override
     public void render(final @NonNull AzRendererPipelineContext<UUID, ChariotRequiemEntity> pc) {
-        final RenderType cameo = RenderTypes.eyes(SKINS.get(pc.animatable().getSkin()));
+        final int skinIndex = Mth.clamp(pc.animatable().getSkin(), 0, SKINS.size() - 1);
+        final RenderType cameo = RenderTypes.eyes(SKINS.get(skinIndex));
         pc.setRenderType(cameo);
         pc.setVertexConsumer(pc.multiBufferSource().getBuffer(cameo));
-        pc.setPackedLight(OverlayTexture.NO_OVERLAY);
-        net.arna.jcraft.client.util.JAzRenderAccess.setRenderColorRgb(pc, 1f, 1f, 1f);
+        pc.setPackedLight(LightCoordsUtil.FULL_BRIGHT);
+        pc.setPackedOverlay(OverlayTexture.NO_OVERLAY);
+        JAzRenderAccess.setRenderColorRgb(pc, 1f, 1f, 1f);
         JAzRenderAccess.setAlpha(pc, 1f);
         pc.rendererPipeline().reRender(pc);
     }

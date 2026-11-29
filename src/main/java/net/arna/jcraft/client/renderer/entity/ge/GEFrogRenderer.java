@@ -21,7 +21,6 @@ import net.minecraft.world.item.ItemStack;
 @Environment(EnvType.CLIENT)
 public class GEFrogRenderer extends FrogRenderer {
     private final ItemModelResolver itemModelResolver;
-    private final ItemStackRenderState heldItemState = new ItemStackRenderState();
 
     public GEFrogRenderer(final EntityRendererProvider.Context context) {
         super(context);
@@ -29,21 +28,32 @@ public class GEFrogRenderer extends FrogRenderer {
     }
 
     @Override
+    public @NonNull FrogRenderState createRenderState() {
+        return new State();
+    }
+
+    @Override
     public void extractRenderState(@NonNull Frog frogEntity, @NonNull FrogRenderState state, float partialTick) {
         super.extractRenderState(frogEntity, state, partialTick);
-        ItemStack stack = frogEntity.getItemBySlot(EquipmentSlot.MAINHAND);
-        this.itemModelResolver.updateForLiving(this.heldItemState, stack, ItemDisplayContext.GROUND, frogEntity);
+        if (state instanceof State frogState) {
+            ItemStack stack = frogEntity.getItemBySlot(EquipmentSlot.MAINHAND);
+            this.itemModelResolver.updateForLiving(frogState.heldItemState, stack, ItemDisplayContext.GROUND, frogEntity);
+        }
     }
 
     @Override
     public void submit(@NonNull FrogRenderState state, @NonNull PoseStack matrixStack, @NonNull SubmitNodeCollector collector, @NonNull CameraRenderState cameraState) {
-        if (!this.heldItemState.isEmpty()) {
+        if (state instanceof State frogState && !frogState.heldItemState.isEmpty()) {
             matrixStack.pushPose();
             matrixStack.translate(0.0, 0.4, 0.0);
             matrixStack.rotate(Axis.YN.rotationDegrees(state.bodyRot));
-            this.heldItemState.submit(matrixStack, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
+            frogState.heldItemState.submit(matrixStack, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
             matrixStack.popPose();
         }
         super.submit(state, matrixStack, collector, cameraState);
+    }
+
+    public static class State extends FrogRenderState {
+        public final ItemStackRenderState heldItemState = new ItemStackRenderState();
     }
 }

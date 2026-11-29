@@ -5,7 +5,7 @@ import lombok.NonNull;
 import net.arna.jcraft.api.component.living.CommonGunslingerComponent;
 import net.arna.jcraft.common.spec.RangerSpec;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -51,12 +51,14 @@ public abstract class CommonGunslingerComponentImpl implements CommonGunslingerC
         return true;
     }
 
-    public void writeSyncPacket(FriendlyByteBuf buf, ServerPlayer recipient) {
+    public void writeSyncPacket(RegistryFriendlyByteBuf buf, ServerPlayer recipient) {
+        ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, holsteredItem);
         buf.writeBoolean(focusActive);
         buf.writeFloat(focus);
     }
 
-    public void applySyncPacket(FriendlyByteBuf buf) {
+    public void applySyncPacket(RegistryFriendlyByteBuf buf) {
+        holsteredItem = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
         focusActive = buf.readBoolean();
         focus = buf.readFloat();
     }

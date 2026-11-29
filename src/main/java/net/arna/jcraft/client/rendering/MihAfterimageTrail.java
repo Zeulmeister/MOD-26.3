@@ -4,11 +4,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.arna.jcraft.api.stand.ITimeAccelCapable;
 import net.arna.jcraft.client.JClientConfig;
 import net.arna.jcraft.common.util.JUtils;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -59,6 +61,14 @@ public class MihAfterimageTrail {
         return index >= 0 && index < size ? positions[index] : null;
     }
 
+    private static final int[] TRAIL_INDICES = {2, 5, 8};
+    private static final int[] TRAIL_ALPHAS = {140, 90, 46};
+    private static final int TRAIL_RGB = 0xF0F6FF;
+
+    public static void clear() {
+        TRAILS.clear();
+    }
+
     public static void renderAll(final PoseStack stack, final Vec3 camPos, final ClientLevel world, final float tickDelta,
                                  final SubmitNodeCollector collector, final CameraRenderState cameraState) {
         if (world == null || collector == null || JClientConfig.getInstance().isDisableMihAfterimages()) {
@@ -66,8 +76,9 @@ public class MihAfterimageTrail {
         }
         final Minecraft mc = Minecraft.getInstance();
         final EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
+        final boolean firstPerson = mc.options.getCameraType() == CameraType.FIRST_PERSON;
         for (final Player player : world.players()) {
-            if (player == null || !player.isAlive() || player.isSpectator()) {
+            if (player == null || !player.isAlive() || player.isSpectator() || player.isInvisible()) {
                 continue;
             }
             if (!(JUtils.getStand(player) instanceof ITimeAccelCapable ta)
@@ -78,13 +89,31 @@ public class MihAfterimageTrail {
             trail.sample(player.tickCount, player.position());
 
             final EntityRenderState state = dispatcher.extractEntity(player, tickDelta);
-            for (int idx : new int[]{2, 5, 8}) {
-                final Vec3 ghostPos = trail.at(idx);
+            if (state == null) {
+                continue;
+            }
+            state.shadowPieces.clear();
+            state.nameTag = null;
+            state.scoreText = null;
+            state.displayFireAnimation = false;
+            state.outlineColor = 0;
+            if (state instanceof LivingEntityRenderState livingState) {
+                livingState.isInvisible = true;
+                livingState.isInvisibleToPlayer = false;
+            }
+
+            for (int i = 0; i < TRAIL_INDICES.length; i++) {
+                final Vec3 ghostPos = trail.at(TRAIL_INDICES[i]);
                 if (ghostPos == null || ghostPos.distanceToSqr(player.position()) < 0.04) {
                     continue;
                 }
+                if (firstPerson && player == mc.player && ghostPos.distanceToSqr(camPos) < 1.25) {
+                    continue;
+                }
                 final Vec3 rel = ghostPos.subtract(camPos);
-                dispatcher.submit(state, cameraState, rel.x, rel.y, rel.z, stack, collector);
+                final int ghostArgb = (TRAIL_ALPHAS[i] << 24) | TRAIL_RGB;
+                final SubmitNodeCollector ghostCollector = AuraAfterimageManager.createGhostCollector(collector, ghostArgb);
+                dispatcher.submit(state, cameraState, rel.x, rel.y, rel.z, stack, ghostCollector);
             }
         }
     }

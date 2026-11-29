@@ -4,7 +4,10 @@ import dev.architectury.networking.NetworkManager;
 import io.netty.buffer.Unpooled;
 import net.arna.jcraft.api.registry.JPacketRegistry;
 import net.arna.jcraft.api.registry.JParticleTypeRegistry;
+import net.arna.jcraft.api.registry.JStatusRegistry;
+import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.network.JNetwork;
+import net.arna.jcraft.common.util.JUtils;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
@@ -47,7 +50,20 @@ public final class PoseTauntPacket {
         });
     }
 
+    public static boolean canExecuteTaunt(ServerPlayer player) {
+        if (player == null || !player.isAlive() || player.isSpectator()) {
+            return false;
+        }
+        return JServerConfig.UNIVERSAL_ABILITIES.getValue()
+                && JServerConfig.SURVIVAL_CDC.getValue()
+                && !player.hasEffect(JStatusRegistry.DAZED.asHolder())
+                && !JUtils.isAffectedByTimeStop(player);
+    }
+
     public static boolean executeTaunt(ServerPlayer player) {
+        if (!canExecuteTaunt(player)) {
+            return false;
+        }
         long now = System.currentTimeMillis();
         long last = LAST_TAUNT_TIMES.getOrDefault(player.getUUID(), 0L);
         if (now - last < COOLDOWN_MS) {

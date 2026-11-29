@@ -530,6 +530,11 @@ public final class JUtils {
         return data.get().getTicks() > 0;
     }
 
+    public static boolean isInHitstop(final Entity entity) {
+        final var data = JComponentPlatformUtils.getTimeStopData(entity);
+        return data.isPresent() && data.get().isInHitstop();
+    }
+
     public static boolean canBeAttackedByJCraft(@Nullable final LivingEntity victim) {
         if (victim == null || !victim.isAlive() || victim.isRemoved()) {
             return false;

@@ -50,4 +50,12 @@ public class ColorShiftShaderHandler extends StandShaderHandler {
             shouldRender = false;
         }
     }
+
+    public void reset() {
+        ticks = 0;
+        activeTicks = 0;
+        intensity = 0.55f;
+        shouldRender = false;
+        renderingEffect = false;
+    }
 }

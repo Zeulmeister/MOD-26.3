@@ -52,6 +52,7 @@ public class EvolutionItemHandler {
             "silver_chariot_to_chariot_requiem",
             "star_platinum_to_star_platinum_the_world",
             "the_world_to_the_world_over_heaven",
+            "the_world_over_heaven_to_origin",
             "white_snake_to_c_moon"
     );
 

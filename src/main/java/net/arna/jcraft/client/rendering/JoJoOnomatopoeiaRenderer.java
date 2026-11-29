@@ -58,6 +58,11 @@ public final class JoJoOnomatopoeiaRenderer {
         burstTicks = Math.max(burstTicks, durationTicks);
     }
 
+    public static void clear() {
+        ACTIVE_GLYPHS.clear();
+        burstTicks = 0;
+    }
+
     public static int resolveOriginGlyphColor(int skin, int customGlowRgb, boolean inTimeStop, boolean barraging) {
         if (customGlowRgb >= 0) {
             return customGlowRgb & 0xFFFFFF;

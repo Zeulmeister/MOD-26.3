@@ -117,4 +117,11 @@ public class Revivables {
 
         ticking = false;
     }
+
+    public static void clearAll() {
+        revivables.clear();
+        queuedAdditions.clear();
+        queuedRemovals.clear();
+        ticking = false;
+    }
 }

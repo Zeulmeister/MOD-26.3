@@ -275,6 +275,10 @@ public final class AuraAfterimageManager {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
+    public static SubmitNodeCollector createGhostCollector(final SubmitNodeCollector delegate, final int ghostArgb) {
+        return new GhostSubmitCollector(delegate, ghostArgb);
+    }
+
     private record GhostSubmitCollector(OrderedSubmitNodeCollector delegate, int ghostArgb) implements SubmitNodeCollector {
         @Override
         public OrderedSubmitNodeCollector order(int order) {

@@ -10,11 +10,15 @@ import net.minecraft.world.SimpleMenuProvider;
 public class MenuCallPacket {
 
     public static void handle(final FriendlyByteBuf buf, final NetworkManager.PacketContext context) {
-        if (context.getPlayer() instanceof ServerPlayer serverPlayer) {
-            serverPlayer.openMenu(new SimpleMenuProvider(
-                    (id, inventory, player) -> new MainMenu(id, player),
-                    Component.translatable("container.jcraft.main_menu")
-            ));
-        }
+        context.queue(() -> {
+            if (context.getPlayer() instanceof ServerPlayer serverPlayer
+                    && serverPlayer.isAlive()
+                    && !serverPlayer.isSpectator()) {
+                serverPlayer.openMenu(new SimpleMenuProvider(
+                        (id, inventory, player) -> new MainMenu(id, player),
+                        Component.translatable("container.jcraft.main_menu")
+                ));
+            }
+        });
     }
 }

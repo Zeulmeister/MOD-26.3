@@ -20,32 +20,43 @@ public class ConfigUpdatePacket {
     public static final Identifier ID = JCraft.id("config_update");
 
     public static void handle(FriendlyByteBuf buf, NetworkManager.PacketContext context) {
-        ServerPlayer player = (ServerPlayer) context.getPlayer();
-        MinecraftServer server = context.getPlayer().level().getServer();
+        final byte[] raw = new byte[buf.readableBytes()];
+        buf.readBytes(raw);
 
-        if (server == null) return; // should not be possible.
+        context.queue(() -> {
+            if (!(context.getPlayer() instanceof ServerPlayer player)) {
+                return;
+            }
+            MinecraftServer server = player.level().getServer();
+            if (server == null) return; // should not be possible.
 
-        // Only operators or the singleplayer host (never LAN guests) can send this packet
-        boolean isHost = server.isSingleplayer() && server.isSingleplayerOwner(player.nameAndId());
-        if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) && !isHost) {
-            JCraft.LOGGER.warn("Player {} sent a config update packet while not having permission to do so.",
-                    player.getGameProfile().name());
-            player.connection.disconnect(Component.literal("You do not have permission to update the JCraft server config."));
+            // Only operators or the singleplayer host (never LAN guests) can send this packet
+            boolean isHost = server.isSingleplayer() && server.isSingleplayerOwner(player.nameAndId());
+            if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) && !isHost) {
+                JCraft.LOGGER.warn("Player {} sent a config update packet while not having permission to do so.",
+                        player.getGameProfile().name());
+                player.connection.disconnect(Component.literal("You do not have permission to update the JCraft server config."));
+                return;
+            }
 
-            // Mark packet as read
-            buf.readerIndex(buf.readableBytes());
-            return;
-        }
+            // Apply changes and save.
+            final Set<ConfigOption> changedOptions;
+            try {
+                FriendlyByteBuf copyBuf = new FriendlyByteBuf(Unpooled.wrappedBuffer(raw));
+                changedOptions = JServerConfig.readOptions(copyBuf);
+            } catch (RuntimeException e) {
+                JCraft.LOGGER.warn("Malformed config update packet from {}: {}",
+                        player.getGameProfile().name(), e.getMessage());
+                return;
+            }
+            JServerConfig.save(server);
 
-        // Apply changes and save.
-        Set<ConfigOption> changedOptions = JServerConfig.readOptions(buf);
-        JServerConfig.save(server);
-
-        // Broadcast changes to everyone except the person who made them.
-        final FriendlyByteBuf clientChangesBuf = writeClientChanges(changedOptions);
-        final Set<ServerPlayer> receivers = new HashSet<>(server.getPlayerList().getPlayers());
-        receivers.remove(player);
-        net.arna.jcraft.common.network.JNetwork.sendToPlayers(receivers, JPacketRegistry.S2C_SERVER_CONFIG, clientChangesBuf);
+            // Broadcast changes to everyone except the person who made them.
+            final FriendlyByteBuf clientChangesBuf = writeClientChanges(changedOptions);
+            final Set<ServerPlayer> receivers = new HashSet<>(server.getPlayerList().getPlayers());
+            receivers.remove(player);
+            net.arna.jcraft.common.network.JNetwork.sendToPlayers(receivers, JPacketRegistry.S2C_SERVER_CONFIG, clientChangesBuf);
+        });
     }
 
     private static FriendlyByteBuf writeClientChanges(Collection<ConfigOption> options) {

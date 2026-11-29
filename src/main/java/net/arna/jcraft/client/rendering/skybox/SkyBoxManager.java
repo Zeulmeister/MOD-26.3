@@ -78,4 +78,11 @@ public class SkyBoxManager {
         }
         return Mth.clamp(TimeAccelStatePacket.getMaxAccelerationIntensity(), 0.35f, 1.0f);
     }
+
+    public void reset() {
+        forceTimeErase = false;
+        forceTimeAccel = false;
+        timeEraseSkyDraws = 0;
+        timeAccelStarTrailDraws = 0;
+    }
 }

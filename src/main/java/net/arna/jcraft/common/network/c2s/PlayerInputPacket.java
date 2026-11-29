@@ -366,6 +366,16 @@ public class PlayerInputPacket {
         }
     }
 
+    public static void clear(final ServerPlayer player) {
+        if (player != null) {
+            successMap.remove(player);
+        }
+    }
+
+    public static void clearAll() {
+        successMap.clear();
+    }
+
     private static void handleHeldInput(ServerPlayer player, MoveInputType type, Integer integer, InputStateManager sm) {
         if (integer <= 0) {
             sm.heldInputs.remove(type);

@@ -66,4 +66,14 @@ public class StandBlockPacket {
     public static boolean isBlocking(ServerPlayer player) {
         return blocking.contains(player);
     }
+
+    public static void clear(final ServerPlayer player) {
+        if (player != null) {
+            blocking.remove(player);
+        }
+    }
+
+    public static void clearAll() {
+        blocking.clear();
+    }
 }

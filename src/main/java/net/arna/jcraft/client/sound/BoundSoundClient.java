@@ -80,7 +80,10 @@ public class BoundSoundClient {
         entitiesToRemove.forEach(removedEntities::remove);
 
         // Tick queued entity sounds
-        if (client.level == null) queuedSounds.clear();
+        if (client.level == null) {
+            queuedSounds.clear();
+            return;
+        }
         IntSet queuedEntitiesToRemove = new IntOpenHashSet();
         for (Int2ObjectMap.Entry<List<QueuedEntitySound>> entry : queuedSounds.int2ObjectEntrySet()) {
             Entity entity = client.level.getEntity(entry.getIntKey());
@@ -162,9 +165,9 @@ public class BoundSoundClient {
      * @param buf The byte buf that contains the packet data
      */
     public static void onBoundSoundPacket(Minecraft client, FriendlyByteBuf buf) {
-        Level level = client.level;
-
-        if (level == null) return;
+        if (!buf.isReadable()) {
+            return;
+        }
 
         byte type = buf.readByte();
 
@@ -192,41 +195,62 @@ public class BoundSoundClient {
 
         float volume = buf.readFloat();
         float pitch = buf.readFloat();
+        if (!Float.isFinite(volume) || !Float.isFinite(pitch)) {
+            return;
+        }
 
-        BoundSoundInstance inst = switch (type) {
+        switch (type) {
             case BoundSoundPlayer.SoundHandle.TYPE_ENTITY -> {
-                int entityId = buf.readVarInt();
-                Entity entity = level.getEntity(entityId);
-                if (!(entity instanceof LivingEntity le)) {
-                    QueuedEntitySound qes = new QueuedEntitySound(id, sound, category, volume, pitch, entityId);
-                    queuedSounds.computeIfAbsent(entityId, k -> new ArrayList<>()).add(qes);
-                    yield null;
-                }
-
-                yield new BoundSoundInstance(id, le, sound, category, volume, pitch);
+                final int entityId = buf.readVarInt();
+                client.execute(() -> {
+                    ClientLevel level = client.level;
+                    if (level == null) {
+                        return;
+                    }
+                    Entity entity = level.getEntity(entityId);
+                    if (!(entity instanceof LivingEntity le)) {
+                        QueuedEntitySound qes = new QueuedEntitySound(id, sound, category, volume, pitch, entityId);
+                        queuedSounds.computeIfAbsent(entityId, k -> new ArrayList<>()).add(qes);
+                        return;
+                    }
+                    playSound(client, new BoundSoundInstance(id, le, sound, category, volume, pitch));
+                });
             }
             case BoundSoundPlayer.SoundHandle.TYPE_POSITION -> {
-                Vec3 position = new Vec3(buf.readDouble(), buf.readDouble(), buf.readDouble());
-                yield new BoundSoundInstance(id, position, sound, category, volume, pitch);
+                double px = buf.readDouble();
+                double py = buf.readDouble();
+                double pz = buf.readDouble();
+                if (!Double.isFinite(px) || !Double.isFinite(py) || !Double.isFinite(pz)) {
+                    return;
+                }
+                final Vec3 position = new Vec3(px, py, pz);
+                client.execute(() -> {
+                    if (client.level == null) {
+                        return;
+                    }
+                    playSound(client, new BoundSoundInstance(id, position, sound, category, volume, pitch));
+                });
             }
-            default -> {
-                JCraft.LOGGER.warn("Got bound sound with invalid type: {}.", type);
-                yield null;
-            }
-        };
-
-        if (inst == null)
-            // Warning was already logged, exit.
-            return;
-
-        playSound(client, inst);
+            default -> JCraft.LOGGER.warn("Got bound sound with invalid type: {}.", type);
+        }
     }
 
     private static void playSound(Minecraft client, BoundSoundInstance inst) {
         playingSounds.put(inst.getId(), inst);
         if (inst.getBoundEntity() != null)
             byEntity.computeIfAbsent(inst.getBoundEntity().getId(), e -> new ArrayList<>()).add(inst);
-        client.execute(() -> client.getSoundManager().queueTickingSound(inst));
+        client.getSoundManager().queueTickingSound(inst);
+    }
+
+    public static void clearAll(final Minecraft client) {
+        if (client != null && client.getSoundManager() != null) {
+            SoundManager soundManager = client.getSoundManager();
+            playingSounds.values().forEach(soundManager::stop);
+        }
+        playingSounds.clear();
+        byEntity.clear();
+        removedEntities.clear();
+        queuedSounds.clear();
     }
 
     private static class EntityRemovalCountdown {

@@ -23,6 +23,11 @@ public class BulletHeatManager {
         HEATED_BLOCKS.put(new DimBlockPos(level, pos), durationTicks);
     }
 
+    public static void clearAll() {
+        HEATED_BLOCKS.clear();
+        tickCounter = 0;
+    }
+
     public static boolean isHeated(Level level, BlockPos pos) {
         Integer remaining = HEATED_BLOCKS.get(new DimBlockPos(level, pos));
         return remaining != null && remaining > 0;

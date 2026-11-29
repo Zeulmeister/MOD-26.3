@@ -83,9 +83,9 @@ Set-Location 'C:\Users\gabri\.gemini\antigravity\brain\b5d81fa6-4c6c-483c-a12d-b
 
 - **Nenhum bloqueador ou falha aberta** nos suites executados (`:verifyMod`, `AllStandsRuntimeDiagnostic`, `ClientVisualDiagnostic`).
 - **Pendências / verificações ainda não re-executadas após o commit `49ba1ed`:**
-  1. Os diagnósticos secundários `-Djcraft.selftest.sptw=true` (`SptwRuntimeDiagnostic`) e `-Djcraft.selftest.nonstand=true` (`NonStandRuntimeDiagnostic`) não foram re-executados após a correção de mira (`49ba1ed`) nem possuem propriedades de passthrough no `server { ... }` de `build.gradle` (apenas `jcraft.selftest.allstands` foi adicionado até agora).
+  1. Os diagnósticos secundários `-Djcraft.selftest.sptw=true` (`SptwRuntimeDiagnostic`) e `-Djcraft.selftest.nonstand=true` (`NonStandRuntimeDiagnostic`) não foram re-executados após a correção de mira (`49ba1ed`). Os dois sinalizadores já são repassados pelo Gradle.
   2. **Playtest manual do usuário** em jogo real (instâncias `JOJO` / `TESTE`): validar in-game a nova sensação de mira pela crosshair em árvores, mobs à queima-roupa, Mining Barrage e translucidez do Origin em 1ª pessoa.
-  3. **Ambiente Windows / Pasta `run/`**: ao rodar `runServer`/`runClient`, arquivos gerados em `run/` e `logs/` permanecem locais (já ignorados no `.gitignore`). Nota também que `jcraft-fabric-26.3.jar` na raiz é mantido versionado propositalmente no repo para download direto (`.jar` único).
+  3. **Ambiente Windows / Pasta `run/`**: ao rodar `runServer`/`runClient`, arquivos gerados em `run/` e `logs/` permanecem locais (já ignorados no `.gitignore`). O JAR da raiz é uma cópia local de `deployMod`. As distribuições são publicadas pelo CI em GitHub Releases nas tags `v*`.
 
 ---
 
@@ -94,5 +94,5 @@ Set-Location 'C:\Users\gabri\.gemini\antigravity\brain\b5d81fa6-4c6c-483c-a12d-b
 1. **Coletar feedback do playtest in-game** nas instâncias `JOJO` / `TESTE` sobre:
    - Quebra de blocos pela crosshair (ajustar `getBlockBreakReach()` ou regra de splash se necessário).
    - Oclusão corpo a corpo em estruturas com vãos (escadas/lajes/folhas) e combate PvP com o Origin.
-2. **(Opcional) Estender `build.gradle` `loom.runs.server`** para repassar também `-Djcraft.selftest.sptw` e `-Djcraft.selftest.nonstand`, e re-executar ambas as suítes junto ao `AllStandsRuntimeDiagnostic`.
-3. **(Opcional) Evoluções futuras de gameplay** caso solicitadas pelo usuário (ex.: preset competitivo oficial dedicado no `OriginSkillCatalog`, polimento adicional de outros Stands clássicos no mesmo nível AAA do Origin, ou empacotamento de release GitHub via `gh`/tag `v2.0.0+26.3`).
+2. **(Opcional) Reexecutar as suítes SPTW e NonStand** com seus respectivos sinalizadores.
+3. **(Opcional) Evoluções futuras de gameplay** caso solicitadas pelo usuário (ex.: preset competitivo oficial dedicado no `OriginSkillCatalog`, polimento adicional de outros Stands clássicos no mesmo nível AAA do Origin).

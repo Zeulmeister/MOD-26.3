@@ -71,4 +71,8 @@ public class JEnemies {
     public static boolean contains(Mob mob) {
         return enemies.containsKey(mob);
     }
+
+    public static void clearAll() {
+        enemies.clear();
+    }
 }

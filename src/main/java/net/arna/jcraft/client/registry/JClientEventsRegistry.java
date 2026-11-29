@@ -2,6 +2,7 @@ package net.arna.jcraft.client.registry;
 
 import dev.architectury.event.events.client.ClientCommandRegistrationEvent;
 import dev.architectury.event.events.client.ClientGuiEvent;
+import dev.architectury.event.events.client.ClientLifecycleEvent;
 import dev.architectury.event.events.client.ClientPlayerEvent;
 import dev.architectury.event.events.client.ClientTickEvent;
 import dev.architectury.event.events.common.EntityEvent;
@@ -16,6 +17,8 @@ import net.fabricmc.api.Environment;
 public interface JClientEventsRegistry {
     static void registerClientEvents() {
         ClientPlayerEvent.CLIENT_PLAYER_JOIN.register(JClientEvents::clientPlayerJoin);
+        ClientPlayerEvent.CLIENT_PLAYER_QUIT.register(JClientEvents::clientPlayerQuit);
+        ClientLifecycleEvent.CLIENT_LEVEL_LOAD.register(JClientEvents::onClientLevelUnloadOrChange);
 
         // This HAS to be registered before TrackingKeyBinding is initialized.
         ClientTickEvent.CLIENT_POST.register(JClientEvents::tickClient);

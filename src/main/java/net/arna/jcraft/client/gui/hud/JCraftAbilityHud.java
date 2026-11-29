@@ -117,6 +117,11 @@ public class JCraftAbilityHud {
         TEXTURE_EXISTS_CACHE.clear();
     }
 
+    public static void clearSessionState() {
+        WAS_COOLING_DOWN.clear();
+        READY_PULSE_UNTIL_MS.clear();
+    }
+
     private static boolean matchesActiveState(final MoveMap.Entry<?, ?> entry, final @Nullable Enum<?> activeState) {
         if (activeState == null || entry == null) {
             return false;

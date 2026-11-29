@@ -257,6 +257,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
     public static final StandData DATA = StandData.builder()
             .idleRotation(-45f)
+            .evolution(true)
             .info(StandInfo.builder()
                     .name(Component.translatable("entity.jcraft.origin"))
                     .proCount(4)
@@ -294,6 +295,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     private int appliedLoadoutVersion = -1;
     private boolean appliedFreeBinds = true;
     private int appliedMaxUltimates = -1;
+    private int appliedCatalogGeneration = -1;
     private final EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> activeSkills = new EnumMap<>(MoveClass.class);
     private OriginSynergy.SynergySummary activeSynergies = OriginSynergy.SynergySummary.EMPTY;
     private boolean uiPreview = false;
@@ -411,25 +413,33 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             OriginSynergy.applyToMoveCopy(copied, resolved.category(), summary);
             AbstractGrabAttack.configureHitStateWithFallback(copied, State.class, State.GRAB_HIT);
             State mainState = OriginSkillCatalog.pickAnimState(slot, copied);
-            CooldownType cooldownType;
-            if (resolved.sourceEntry().getCooldownType() == null) {
-                cooldownType = null;
-            } else if (resolved.sourceSlot() == MoveClass.ULTIMATE) {
-                // Any Ultimate skill bound across slots shares the dedicated Ultimate cooldown.
-                cooldownType = CooldownType.STAND_ULTIMATE;
-            } else {
-                cooldownType = slot.getDefaultCooldownType();
-            }
+            CooldownType sourceCooldown = resolved.sourceEntry().getCooldownType();
+            CooldownType cooldownType = resolveBoundCooldownType(slot, resolved.sourceSlot(), sourceCooldown);
 
             MoveMap.Entry<OriginEntity, State> entry = registerCopiedMove(rebuilt, slot, copied, cooldownType, mainState);
             if (copied.getFollowup() != null) {
-                entry.withFollowup(OriginSkillCatalog.pickAnimState(slot, copied.getFollowup()));
+                CooldownType childSourceCd = resolved.sourceEntry().getFollowup() != null
+                        ? resolved.sourceEntry().getFollowup().getCooldownType()
+                        : sourceCooldown;
+                entry.withFollowup(
+                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd),
+                        OriginSkillCatalog.pickAnimState(slot, copied.getFollowup()));
             }
             if (copied.getCrouchingVariant() != null) {
-                entry.withCrouchingVariant(OriginSkillCatalog.pickAnimState(slot, copied.getCrouchingVariant()));
+                CooldownType childSourceCd = resolved.sourceEntry().getCrouchingVariant() != null
+                        ? resolved.sourceEntry().getCrouchingVariant().getCooldownType()
+                        : sourceCooldown;
+                entry.withCrouchingVariant(
+                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd),
+                        OriginSkillCatalog.pickAnimState(slot, copied.getCrouchingVariant()));
             }
             if (copied.getAerialVariant() != null) {
-                entry.withAerialVariant(OriginSkillCatalog.pickAnimState(slot, copied.getAerialVariant()));
+                CooldownType childSourceCd = resolved.sourceEntry().getAerialVariant() != null
+                        ? resolved.sourceEntry().getAerialVariant().getCooldownType()
+                        : sourceCooldown;
+                entry.withAerialVariant(
+                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd),
+                        OriginSkillCatalog.pickAnimState(slot, copied.getAerialVariant()));
             }
         }
 
@@ -445,6 +455,30 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         appliedLoadoutVersion = userComp.getOriginLoadoutVersion();
         appliedFreeBinds = freeBinds;
         appliedMaxUltimates = maxUltimates;
+        appliedCatalogGeneration = OriginSkillCatalog.getCatalogGeneration();
+    }
+
+    @Override
+    public void onMoveSetReload(final net.arna.jcraft.api.attack.MoveSet<OriginEntity, State> moveSet) {
+        super.onMoveSetReload(moveSet);
+        // StandEntity.<init> invokes registerListener() -> onMoveSetReload() before OriginEntity fields initialize.
+        if (activeSkills == null) {
+            return;
+        }
+        OriginSkillCatalog.invalidateCache();
+        appliedLoadoutVersion = -1;
+        appliedCatalogGeneration = -1;
+        activeSkills.clear();
+        if (hasUser()) {
+            rebuildLoadoutFromUser(JComponentPlatformUtils.getStandComponent(getUserOrThrow()));
+        }
+    }
+
+    public static @Nullable CooldownType resolveBoundCooldownType(
+            final MoveClass targetSlot,
+            final MoveClass sourceSlot,
+            final @Nullable CooldownType sourceCooldown) {
+        return OriginSkillCatalog.resolveBoundCooldownType(targetSlot, sourceSlot, sourceCooldown);
     }
 
     @SuppressWarnings("unchecked")
@@ -554,6 +588,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             if (appliedLoadoutVersion != userComp.getOriginLoadoutVersion()
                     || appliedFreeBinds != freeBinds
                     || appliedMaxUltimates != maxUltimates
+                    || appliedCatalogGeneration != OriginSkillCatalog.getCatalogGeneration()
                     || activeSkills.isEmpty()) {
                 rebuildLoadoutFromUser(userComp);
             }

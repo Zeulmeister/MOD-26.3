@@ -55,11 +55,8 @@ public final class HealMove<A extends IAttacker<? extends A, ?>> extends Abstrac
         if (target == HealTarget.USER) {
             foundTargets = Set.of(user);
         } else {
-            net.minecraft.world.phys.Vec3 userRotVec = user.getLookAngle();
+            final net.minecraft.world.phys.Vec3 userRotVec = user.getLookAngle();
             final Direction gravDir = net.arna.jcraft.common.gravity.api.GravityChangerAPI.getGravityDirection(user);
-            if (gravDir == Direction.UP) {
-                userRotVec = new net.minecraft.world.phys.Vec3(userRotVec.x, -userRotVec.y, userRotVec.z);
-            }
             final net.minecraft.world.phys.Vec3 hPos = getOffsetHeightPos(attacker);
             net.minecraft.world.phys.Vec3 rotVec = (isStaticY() || attacker.isRemote()) ? getRotVec(attacker) : userRotVec;
             final net.minecraft.world.phys.Vec3 upVec = new net.minecraft.world.phys.Vec3(gravDir.step()).scale(-1.0);

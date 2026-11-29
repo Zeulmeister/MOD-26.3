@@ -2,8 +2,6 @@ package net.arna.jcraft.client.gui.screen;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.arna.jcraft.api.attack.enums.MoveClass;
-import net.arna.jcraft.api.attack.moves.AbstractMove;
-import net.arna.jcraft.api.attack.moves.AbstractSimpleAttack;
 import net.arna.jcraft.api.component.living.CommonCooldownsComponent;
 import net.arna.jcraft.api.component.living.CommonStandComponent;
 import net.arna.jcraft.api.registry.JSoundRegistry;
@@ -11,6 +9,12 @@ import net.arna.jcraft.api.registry.JStandTypeRegistry;
 import net.arna.jcraft.api.stand.StandType;
 import net.arna.jcraft.client.JCraftClient;
 import net.arna.jcraft.client.gui.hud.JCraftAbilityHud;
+import net.arna.jcraft.client.gui.screen.origin.OriginArsenalUi;
+import net.arna.jcraft.client.gui.screen.origin.OriginArsenalUi.ChromaBar;
+import net.arna.jcraft.client.gui.screen.origin.OriginArsenalUi.PillRect;
+import net.arna.jcraft.client.gui.screen.origin.OriginProfilesTabView;
+import net.arna.jcraft.client.gui.screen.origin.OriginSkillsTabView;
+import net.arna.jcraft.client.gui.screen.origin.OriginStudioTabView;
 import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
 import net.arna.jcraft.common.network.c2s.OriginLoadoutPacket;
@@ -31,16 +35,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -51,10 +51,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Interactive Dark-Obsidian & Violet Origin Arsenal screen featuring:
- * Tab 0: Skill Archive (9 binds, search, stand filter, categories, presets)
- * Tab 1: Live 3D Rotating Preview + Real-Time Chroma RGB Color Forge
- * Tab 2: 4 Saved Player Profiles (1-click loadout+skin+chroma) + 5 Passive Synergies
+ * Interactive Dark-Obsidian & Violet Origin Arsenal screen delegating each tab to modular view components
+ * and adapting layout cleanly for GUI Scale 1–4.
  */
 @Environment(EnvType.CLIENT)
 public class OriginArsenalScreen extends Screen {
@@ -66,58 +64,24 @@ public class OriginArsenalScreen extends Screen {
     private static final int ROW_GAP = 3;
     private static final int SCROLL_STEP = 20;
 
-    private static final int[] CHROMA_SWATCHES = {
-            0xA828FF, // Void Violet
-            0xFF223D, // Crimson Eclipse
-            0x18DCFF, // Astral Cyan
-            0xFFD228, // Solar Gold
-            0x00FFAA, // Emerald Warp
-            0xFFF8E6, // Celestial Ivory
-            0xFF5CE1, // Neon Magenta
-            0xDCE6FF  // Abyssal Silver
-    };
-
-    private record StudioAnimSpec(OriginEntity.State state, String labelKey, int durationTicks) {}
-
-    private static final List<StudioAnimSpec> STUDIO_ANIM_SPECS = List.of(
-            new StudioAnimSpec(OriginEntity.State.BARRAGE, "jcraft.origin.studio.anim.barrage", 44),
-            new StudioAnimSpec(OriginEntity.State.HEAVY, "jcraft.origin.studio.anim.heavy", 32),
-            new StudioAnimSpec(OriginEntity.State.TIME_STOP, "jcraft.origin.studio.anim.timestop", 44),
-            new StudioAnimSpec(OriginEntity.State.GRAB, "jcraft.origin.studio.anim.grab", 34)
-    );
-
-    private record PillRect(int x, int y, int w, int h, Runnable action) {
-        boolean contains(double mx, double my) {
-            return mx >= x && mx <= x + w && my >= y && my <= y + h;
-        }
-    }
-
-    private record ChromaBar(int channel, int x, int y, int w, int h) {
-        boolean contains(double mx, double my) {
-            return mx >= x - 2 && mx <= x + w + 2 && my >= y - 2 && my <= y + h + 2;
-        }
-    }
-
     private final @Nullable Screen parent;
     private final EnumMap<MoveClass, String> localLoadout = new EnumMap<>(MoveClass.class);
     private final List<StandType> availableStands = new ArrayList<>();
     private final List<OriginSkillCatalog.SkillEntry> filteredSkills = new ArrayList<>();
     private final List<PillRect> tabPills = new ArrayList<>();
-    private final List<PillRect> categoryPills = new ArrayList<>();
-    private final List<PillRect> presetPills = new ArrayList<>();
-    private final List<PillRect> studioPills = new ArrayList<>();
-    private final List<PillRect> profilePills = new ArrayList<>();
-    private final List<ChromaBar> chromaBars = new ArrayList<>();
+
+    private final OriginSkillsTabView skillsTabView = new OriginSkillsTabView();
+    private final OriginStudioTabView studioTabView = new OriginStudioTabView();
+    private final OriginProfilesTabView profilesTabView = new OriginProfilesTabView();
 
     private int activeTab = TAB_SKILLS;
     private MoveClass selectedSlot = MoveClass.SPECIAL1;
     private OriginSkillCatalog.SkillCategory selectedCategory = OriginSkillCatalog.SkillCategory.ALL;
-    private int standFilterIdx = -1; // -1 = All Stands
+    private int standFilterIdx = -1;
     private String searchQuery = "";
     private int scrollPixels = 0;
     private int selectedSkillIdx = 0;
 
-    // Studio 3D & Chroma state
     private @Nullable OriginEntity previewOrigin;
     private boolean rendered3DPreview = false;
     private float previewYawDeg = 28.0f;
@@ -133,7 +97,6 @@ public class OriginArsenalScreen extends Screen {
     private int draggingChromaChannel = -1;
     private boolean chromaDirtyOnRelease = false;
 
-    // Profiles label drafts & inline rename state
     private final String[] profileDraftNames = {
             OriginProfile.defaultNameForSlot(0),
             OriginProfile.defaultNameForSlot(1),
@@ -143,10 +106,8 @@ public class OriginArsenalScreen extends Screen {
     private int editingProfileIdx = -1;
     private int lastSeenLoadoutVersion = -1;
 
-    // Cached synergies evaluated from current loadout
     private OriginSynergy.SynergySummary cachedSynergies = OriginSynergy.SynergySummary.EMPTY;
 
-    // Widgets
     private EditBox searchBox;
     private EditBox profileNameBox;
     private Button standPrevBtn;
@@ -158,12 +119,10 @@ public class OriginArsenalScreen extends Screen {
     private Button equipSelectedBtn;
     private Button skinCycleBtn;
 
-    // Layout geometry
     private int panelLeft, panelTop, panelW, panelH;
     private int leftColX, leftColW, leftRowStartY, slotPitch, slotH;
     private int listX, listW, tabBarY, contentTop, contentBottom;
     private int catBarY, presetBarY, listY, listBottom;
-    private int previewBoxX, previewBoxY, previewBoxW, previewBoxH;
     private PillRect footerSynergyBadge;
 
     private @Nullable OriginSkillCatalog.SkillEntry hoveredSkill;
@@ -193,8 +152,7 @@ public class OriginArsenalScreen extends Screen {
                 String id = comp.getOriginSlot(slot);
                 localLoadout.put(slot, id != null && !id.isEmpty() ? id : OriginSkillCatalog.getDefaultId(slot));
             }
-            int glowRgb = comp.getOriginGlowRgb();
-            applyRgbFields(glowRgb);
+            applyRgbFields(comp.getOriginGlowRgb());
             for (int i = 0; i < OriginProfile.MAX_PROFILES; i++) {
                 OriginProfile prof = comp.getOriginProfile(i);
                 if (prof != null) {
@@ -353,7 +311,7 @@ public class OriginArsenalScreen extends Screen {
             String rawStandLabel = standFilterIdx >= 0 && standFilterIdx < availableStands.size()
                     ? availableStands.get(standFilterIdx).getData().getInfo().getName().getString()
                     : Component.translatable("jcraft.origin.arsenal.all_stands").getString();
-            standCycleBtn.setMessage(Component.literal(fitText(rawStandLabel, standCycleBtn.getWidth() - 8)));
+            standCycleBtn.setMessage(Component.literal(OriginArsenalUi.fitText(this.font, rawStandLabel, standCycleBtn.getWidth() - 6)));
         }
         if (standResetBtn != null) {
             standResetBtn.active = (activeTab == TAB_SKILLS) && standFilterIdx >= 0;
@@ -410,28 +368,36 @@ public class OriginArsenalScreen extends Screen {
     @Override
     protected void init() {
         this.clearWidgets();
-        this.panelW = Math.min(600, this.width - 10);
-        this.panelH = Math.min(312, this.height - 10);
+        this.panelW = Math.min(600, this.width - 8);
+        this.panelH = Math.min(312, this.height - 8);
         this.panelLeft = (this.width - this.panelW) / 2;
         this.panelTop = (this.height - this.panelH) / 2;
 
-        this.leftColX = this.panelLeft + 7;
-        this.leftColW = Math.min(176, (int) (this.panelW * 0.33f));
+        this.leftColX = this.panelLeft + 6;
+        this.leftColW = Mth.clamp((int) (this.panelW * 0.30f), 94, 172);
         this.leftRowStartY = this.panelTop + 29;
         this.slotPitch = Math.max(17, Math.min(24, (this.panelH - 36) / MoveClass.values().length));
         this.slotH = this.slotPitch - 2;
 
-        this.listX = this.leftColX + this.leftColW + 10;
-        this.listW = this.panelLeft + this.panelW - 7 - this.listX;
+        this.listX = this.leftColX + this.leftColW + 8;
+        this.listW = Math.max(120, this.panelLeft + this.panelW - 6 - this.listX);
 
-        // Top tab bar across right panel
         this.tabBarY = this.panelTop + 20;
         this.contentTop = this.tabBarY + 17;
-        this.contentBottom = this.panelTop + this.panelH - 36;
+        this.contentBottom = this.panelTop + this.panelH - 35;
 
-        // Tab 0 Toolbar Row 1: Search box + Stand filter cycler
+        // Tab 0 Toolbar Row 1: allocate proportional widths so controls never overlap on GUI Scale 3-4
         int bar1Y = this.contentTop;
-        int searchW = Math.max(74, Math.min(126, this.listW - 146));
+        int arrowW = this.listW < 230 ? 12 : 14;
+        int clearW = arrowW;
+        int fixedBtnsW = arrowW * 2 + clearW + 8;
+        int searchW = Mth.clamp((int) (this.listW * 0.38f), 46, 126);
+        int standNameW = this.listW - searchW - fixedBtnsW;
+        if (standNameW < 34) {
+            standNameW = 34;
+            searchW = Math.max(36, this.listW - standNameW - fixedBtnsW);
+        }
+
         String prevQuery = this.searchQuery;
         this.searchBox = new EditBox(this.font, this.listX, bar1Y, searchW, 14,
                 Component.translatable("jcraft.origin.arsenal.search_hint"));
@@ -456,9 +422,6 @@ public class OriginArsenalScreen extends Screen {
         this.addRenderableWidget(this.profileNameBox);
 
         int standBtnStart = this.listX + searchW + 4;
-        int arrowW = 14;
-        int clearW = 14;
-        int standNameW = Math.max(36, (this.listX + this.listW) - standBtnStart - arrowW * 2 - clearW - 6);
         this.standPrevBtn = this.addRenderableWidget(Button.builder(Component.literal("◀"), b -> cycleStandFilter(-1))
                 .bounds(standBtnStart, bar1Y, arrowW, 14).build());
         this.standCycleBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> cycleStandFilter(1))
@@ -474,209 +437,123 @@ public class OriginArsenalScreen extends Screen {
         this.catBarY = bar1Y + 16;
         this.presetBarY = this.catBarY + 14;
         this.listY = this.presetBarY + 15;
-        this.listBottom = this.contentBottom - 2;
+        this.listBottom = Math.max(this.listY + 28, this.contentBottom - 2);
 
-        // Footer controls: ▲/▼ skill cursor arrows + [Swap/Equip] button + Skin + Done
+        // Footer controls: bounded strictly within [listX, listX + listW] for all GUI scales
         int footerY = this.panelTop + this.panelH - 19;
+        int footArrowW = this.listW < 230 ? 15 : 18;
         this.scrollUpBtn = this.addRenderableWidget(Button.builder(Component.literal("▲"), b -> moveSkillCursor(-1))
-                .bounds(this.listX, footerY, 18, 15).build());
+                .bounds(this.listX, footerY, footArrowW, 15).build());
         this.scrollDownBtn = this.addRenderableWidget(Button.builder(Component.literal("▼"), b -> moveSkillCursor(1))
-                .bounds(this.listX + 20, footerY, 18, 15).build());
-        int equipBtnW = Math.min(64, Math.max(48, this.listW - 190));
+                .bounds(this.listX + footArrowW + 2, footerY, footArrowW, 15).build());
+
+        int doneW = this.listW < 230 ? 38 : 48;
+        int doneX = this.listX + this.listW - doneW;
+        int equipBtnW = Mth.clamp((this.listW - footArrowW * 2 - doneW - 14) / 3, 38, 64);
         this.equipSelectedBtn = this.addRenderableWidget(Button.builder(
                         Component.translatable("jcraft.origin.arsenal.equip_action"),
                         b -> equipHighlightedSkill())
-                .bounds(this.listX + 40, footerY, equipBtnW, 15).build());
+                .bounds(this.listX + footArrowW * 2 + 4, footerY, equipBtnW, 15).build());
 
-        int doneX = this.panelLeft + this.panelW - 56;
-        int skinBtnW = Math.min(92, Math.max(58, this.listW - equipBtnW - 148));
-        int skinBtnX = doneX - skinBtnW - 4;
+        int skinBtnW = Mth.clamp((this.listW - footArrowW * 2 - equipBtnW - doneW - 16), 44, 92);
+        int skinBtnX = doneX - skinBtnW - 3;
         this.skinCycleBtn = this.addRenderableWidget(Button.builder(Component.empty(), b -> cycleOriginSkin(1))
                 .bounds(skinBtnX, footerY, skinBtnW, 15).build());
         updateSkinButtonLabel();
         this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(doneX, footerY, 50, 15).build());
+                .bounds(doneX, footerY, doneW, 15).build());
 
         updateFooterBadgeBounds();
-
-        rebuildAllPills();
+        rebuildAllTabLayouts();
         rebuildFiltersAndCatalog();
         this.scrollPixels = Mth.clamp(this.scrollPixels, 0, getMaxScroll());
         updateTabWidgetVisibility();
     }
 
-    private void rebuildAllPills() {
-        // Tab switcher pills
+    private void rebuildAllTabLayouts() {
         tabPills.clear();
         int tabGap = 3;
-        int tabW = (this.listW - tabGap * 2) / 3;
+        int tabW = Math.max(32, (this.listW - tabGap * 2) / 3);
         for (int t = 0; t < 3; t++) {
             final int tabIdx = t;
             int tx = this.listX + t * (tabW + tabGap);
             tabPills.add(new PillRect(tx, this.tabBarY, tabW, 14, () -> selectTab(tabIdx)));
         }
 
-        // Tab 0 category & preset pills
-        categoryPills.clear();
-        OriginSkillCatalog.SkillCategory[] cats = OriginSkillCatalog.SkillCategory.values();
-        int cGap = 2;
-        int cW = (this.listW - cGap * (cats.length - 1)) / cats.length;
-        for (int i = 0; i < cats.length; i++) {
-            OriginSkillCatalog.SkillCategory cat = cats[i];
-            int px = this.listX + i * (cW + cGap);
-            categoryPills.add(new PillRect(px, this.catBarY, cW, 12, () -> {
-                selectedCategory = cat;
-                scrollPixels = 0;
-                rebuildFiltersAndCatalog();
-                playUiClick();
-            }));
+        skillsTabView.rebuildLayout(
+                this.listX, this.listW, this.catBarY, this.presetBarY,
+                cat -> {
+                    selectedCategory = cat;
+                    scrollPixels = 0;
+                    rebuildFiltersAndCatalog();
+                    playUiClick();
+                },
+                this::applyPreset,
+                this::resetDefault);
+
+        studioTabView.rebuildLayout(
+                this.listX, this.listW, this.contentTop, this.contentBottom,
+                this::cycleOriginSkin,
+                () -> {
+                    autoSpin = !autoSpin;
+                    playUiClick();
+                },
+                this::triggerStudioSummonPreview,
+                () -> {
+                    chromaEnabled = !chromaEnabled;
+                    commitChromaRgb(chromaEnabled ? getCurrentPackedRgb() : -1);
+                    playUiClick();
+                },
+                swRgb -> {
+                    applyRgbFields(swRgb);
+                    chromaEnabled = true;
+                    commitChromaRgb(swRgb);
+                    playBindSound();
+                },
+                () -> {
+                    commitChromaRgb(-1);
+                    applyRgbFields(-1);
+                    playUiClick();
+                },
+                this::playStudioPreviewAnim);
+
+        profilesTabView.rebuildLayout(
+                this.listX, this.listW, this.contentTop, this.contentBottom,
+                this::toggleProfileRename,
+                this::loadProfile,
+                this::saveProfile,
+                this::clearProfile,
+                this::copyBuildCode,
+                this::pasteBuildCode);
+    }
+
+    private void triggerStudioSummonPreview() {
+        ensurePreviewEntity();
+        float summonPitch = 1.0F;
+        if (previewOrigin != null) {
+            previewAnimState = OriginEntity.State.IDLE;
+            previewAnimTicks = 0;
+            previewOrigin.tickCount = 1;
+            previewOrigin.setPlaySummonAnim(true);
+            summonPitch = switch (previewOrigin.getSkin()) {
+                case 1 -> 0.86F;
+                case 2 -> 1.15F;
+                case 3 -> 0.94F;
+                case 4 -> 0.64F;
+                case 5 -> 1.26F;
+                default -> 1.0F;
+            };
         }
-
-        presetPills.clear();
-        List<OriginSkillCatalog.LoadoutPreset> presets = OriginSkillCatalog.getPresets();
-        int count = presets.size() + 1;
-        int pGap = 2;
-        int pW = (this.listW - pGap * (count - 1)) / count;
-        for (int i = 0; i < presets.size(); i++) {
-            OriginSkillCatalog.LoadoutPreset preset = presets.get(i);
-            int px = this.listX + i * (pW + pGap);
-            presetPills.add(new PillRect(px, this.presetBarY, pW, 13, () -> applyPreset(preset)));
-        }
-        presetPills.add(new PillRect(this.listX + presets.size() * (pW + pGap), this.presetBarY, pW, 13, this::resetDefault));
-
-        // Tab 1 (Studio 3D & Chroma) pills + sliders
-        studioPills.clear();
-        chromaBars.clear();
-        int leftPaneW = Math.max(96, (int) (this.listW * 0.48f) - 4);
-        int rightPaneX = this.listX + leftPaneW + 8;
-        int rightPaneW = Math.max(88, (this.listX + this.listW) - rightPaneX);
-
-        this.previewBoxX = this.listX;
-        this.previewBoxY = this.contentTop;
-        this.previewBoxW = leftPaneW;
-        this.previewBoxH = Math.max(54, this.contentBottom - this.contentTop - 46);
-
-        int ctrlY1 = this.previewBoxY + this.previewBoxH + 3;
-        int ctrlY2 = ctrlY1 + 14;
-        int ctrlY3 = ctrlY2 + 14;
-        int skinNavArrowW = 16;
-        int skinLabelW = Math.max(40, leftPaneW - skinNavArrowW * 2 - 4);
-        studioPills.add(new PillRect(this.previewBoxX, ctrlY1, skinNavArrowW, 12, () -> cycleOriginSkin(-1)));
-        studioPills.add(new PillRect(this.previewBoxX + skinNavArrowW + 2 + skinLabelW + 2, ctrlY1, skinNavArrowW, 12, () -> cycleOriginSkin(1)));
-
-        int halfCtrlW = (leftPaneW - 3) / 2;
-        studioPills.add(new PillRect(this.previewBoxX, ctrlY2, halfCtrlW, 12, () -> {
-            autoSpin = !autoSpin;
-            playUiClick();
-        }));
-        studioPills.add(new PillRect(this.previewBoxX + halfCtrlW + 3, ctrlY2, halfCtrlW, 12, () -> {
-            ensurePreviewEntity();
-            float summonPitch = 1.0F;
-            if (previewOrigin != null) {
-                previewAnimState = OriginEntity.State.IDLE;
-                previewAnimTicks = 0;
-                previewOrigin.tickCount = 1;
-                previewOrigin.setPlaySummonAnim(true);
-                summonPitch = switch (previewOrigin.getSkin()) {
-                    case 1 -> 0.86F;
-                    case 2 -> 1.15F;
-                    case 3 -> 0.94F;
-                    case 4 -> 0.64F;
-                    case 5 -> 1.26F;
-                    default -> 1.0F;
-                };
-            }
-            Minecraft.getInstance().getSoundManager().play(
-                    SimpleSoundInstance.forUI(JSoundRegistry.ORIGIN_SUMMON.get(), summonPitch, 0.85F));
-        }));
-
-        // Right Chroma Forge pane
-        int toggleY = this.contentTop + 13;
-        studioPills.add(new PillRect(rightPaneX, toggleY, rightPaneW, 14, () -> {
-            chromaEnabled = !chromaEnabled;
-            commitChromaRgb(chromaEnabled ? getCurrentPackedRgb() : -1);
-            playUiClick();
-        }));
-
-        int sliderStartY = toggleY + 20;
-        int sliderPitch = Math.max(17, Math.min(24, (this.contentBottom - sliderStartY - 46) / 3));
-        int sliderW = rightPaneW - 38;
-        for (int ch = 0; ch < 3; ch++) {
-            chromaBars.add(new ChromaBar(ch, rightPaneX + 14, sliderStartY + ch * sliderPitch, Math.max(32, sliderW), 10));
-        }
-
-        int swatchY = sliderStartY + 3 * sliderPitch + 12;
-        int swCount = CHROMA_SWATCHES.length;
-        int swGap = 2;
-        int swSize = Math.max(10, Math.min(18, (rightPaneW - swGap * (swCount - 1)) / swCount));
-        for (int i = 0; i < swCount; i++) {
-            final int swRgb = CHROMA_SWATCHES[i];
-            int sx = rightPaneX + i * (swSize + swGap);
-            studioPills.add(new PillRect(sx, swatchY, swSize, 13, () -> {
-                applyRgbFields(swRgb);
-                chromaEnabled = true;
-                commitChromaRgb(swRgb);
-                playBindSound();
-            }));
-        }
-
-        int resetY = Math.min(this.contentBottom - 14, swatchY + 17);
-        studioPills.add(new PillRect(rightPaneX, resetY, rightPaneW, 13, () -> {
-            commitChromaRgb(-1);
-            applyRgbFields(-1);
-            playUiClick();
-        }));
-
-        // Studio quick move-animation preview pills (last 4 entries in studioPills)
-        int animGap = 2;
-        int animW = Math.max(18, (leftPaneW - animGap * (STUDIO_ANIM_SPECS.size() - 1)) / STUDIO_ANIM_SPECS.size());
-        for (int i = 0; i < STUDIO_ANIM_SPECS.size(); i++) {
-            final StudioAnimSpec spec = STUDIO_ANIM_SPECS.get(i);
-            int ax = this.previewBoxX + i * (animW + animGap);
-            studioPills.add(new PillRect(ax, ctrlY3, animW, 12, () -> playStudioPreviewAnim(spec.state(), spec.durationTicks())));
-        }
-
-        // Tab 2 (Profiles & Synergies) pills
-        profilePills.clear();
-        int cardsTop = this.contentTop + 12;
-        int totalH = Math.max(115, this.contentBottom - cardsTop);
-        int profilesSectionH = Math.max(60, Math.min(96, (int) (totalH * 0.43f)));
-        int cardGap = 3;
-        int cardW = (this.listW - cardGap) / 2;
-        int cardH = Math.max(28, (profilesSectionH - cardGap) / 2);
-        for (int i = 0; i < OriginProfile.MAX_PROFILES; i++) {
-            final int idx = i;
-            int col = i % 2;
-            int row = i / 2;
-            int cx = this.listX + col * (cardW + cardGap);
-            int cy = cardsTop + row * (cardH + cardGap);
-
-            // Rename toggle [✎ / ✓] on top-right
-            profilePills.add(new PillRect(cx + cardW - 14, cy + 2, 12, 9, () -> toggleProfileRename(idx, cx, cy, cardW)));
-
-            // Action pills on bottom of card: Load | Save | ✕
-            int btnY = cy + cardH - 12;
-            int clearW = 14;
-            int halfActionW = Math.max(24, (cardW - clearW - 10) / 2);
-            profilePills.add(new PillRect(cx + 3, btnY, halfActionW, 10, () -> loadProfile(idx)));
-            profilePills.add(new PillRect(cx + 3 + halfActionW + 2, btnY, halfActionW, 10, () -> saveProfile(idx)));
-            profilePills.add(new PillRect(cx + cardW - clearW - 3, btnY, clearW, 10, () -> clearProfile(idx)));
-        }
-
-        // Build-code Copy / Paste pills on the Profiles title row
-        int codeBtnW = Math.min(62, Math.max(46, this.listW / 5));
-        int pasteX = this.listX + this.listW - codeBtnW;
-        int copyX = pasteX - codeBtnW - 3;
-        profilePills.add(new PillRect(copyX, this.contentTop - 1, codeBtnW, 11, this::copyBuildCode));
-        profilePills.add(new PillRect(pasteX, this.contentTop - 1, codeBtnW, 11, this::pasteBuildCode));
+        Minecraft.getInstance().getSoundManager().play(
+                SimpleSoundInstance.forUI(JSoundRegistry.ORIGIN_SUMMON.get(), summonPitch, 0.85F));
     }
 
     private void updateFooterBadgeBounds() {
-        int skinBtnX = this.skinCycleBtn != null ? this.skinCycleBtn.getX() : (this.panelLeft + this.panelW - 120);
+        int skinBtnX = this.skinCycleBtn != null ? this.skinCycleBtn.getX() : (this.panelLeft + this.panelW - 100);
         int badgeX = (activeTab == TAB_SKILLS && this.equipSelectedBtn != null)
                 ? (this.equipSelectedBtn.getX() + this.equipSelectedBtn.getWidth() + 3)
                 : this.listX;
-        int badgeW = skinBtnX - badgeX - 4;
+        int badgeW = skinBtnX - badgeX - 3;
         this.footerSynergyBadge = badgeW >= 24
                 ? new PillRect(badgeX, this.panelTop + this.panelH - 19, badgeW, 15, () -> selectTab(TAB_PROFILES))
                 : null;
@@ -1013,7 +890,7 @@ public class OriginArsenalScreen extends Screen {
     private void updateSkinButtonLabel() {
         if (this.skinCycleBtn == null) return;
         String text = "Skin: " + getOriginSkinLabel(getCurrentSkin());
-        this.skinCycleBtn.setMessage(Component.literal(fitText(text, this.skinCycleBtn.getWidth() - 8)));
+        this.skinCycleBtn.setMessage(Component.literal(OriginArsenalUi.fitText(this.font, text, this.skinCycleBtn.getWidth() - 6)));
     }
 
     private void cycleStandFilter(int delta) {
@@ -1116,7 +993,7 @@ public class OriginArsenalScreen extends Screen {
             return;
         }
 
-        if (maxUlts > 0 && OriginSkillCatalog.isUltimateSkill(entry)
+        if (maxUlts >= 0 && OriginSkillCatalog.isUltimateSkill(entry)
                 && OriginSkillCatalog.countUltimatesExcluding(localLoadout, selectedSlot, freeBinds) >= maxUlts) {
             showStatus("⚠ " + Component.translatable("jcraft.origin.arsenal.max_ultimates", maxUlts).getString());
             playUiClick();
@@ -1190,10 +1067,10 @@ public class OriginArsenalScreen extends Screen {
     }
 
     private void updateChromaChannelFromMouse(int channel, double mouseX) {
-        if (channel < 0 || channel >= chromaBars.size()) {
+        ChromaBar bar = studioTabView.getChromaBar(channel);
+        if (bar == null) {
             return;
         }
-        ChromaBar bar = chromaBars.get(channel);
         float t = (float) Mth.clamp((mouseX - bar.x()) / Math.max(1.0, bar.w()), 0.0, 1.0);
         int val = Math.round(t * 255.0f);
         switch (channel) {
@@ -1259,7 +1136,6 @@ public class OriginArsenalScreen extends Screen {
                 return super.mouseClicked(event, doubleClick);
             }
 
-            // Tab pills
             for (PillRect tabPill : tabPills) {
                 if (tabPill.contains(mx, my)) {
                     tabPill.action().run();
@@ -1268,14 +1144,12 @@ public class OriginArsenalScreen extends Screen {
                 }
             }
 
-            // Footer synergy shortcut
             if (footerSynergyBadge != null && footerSynergyBadge.contains(mx, my)) {
                 footerSynergyBadge.action().run();
                 playUiClick();
                 return true;
             }
 
-            // Left 9 slot cards (active across all tabs)
             MoveClass[] slots = MoveClass.values();
             for (int i = 0; i < slots.length; i++) {
                 int sy = leftRowStartY + i * slotPitch;
@@ -1295,17 +1169,8 @@ public class OriginArsenalScreen extends Screen {
             }
 
             if (activeTab == TAB_SKILLS) {
-                for (PillRect pill : categoryPills) {
-                    if (pill.contains(mx, my)) {
-                        pill.action().run();
-                        return true;
-                    }
-                }
-                for (PillRect pill : presetPills) {
-                    if (pill.contains(mx, my)) {
-                        pill.action().run();
-                        return true;
-                    }
+                if (skillsTabView.handleClick(mx, my)) {
+                    return true;
                 }
                 if (mx >= listX && mx <= listX + listW && my >= listY && my <= listBottom) {
                     int relY = (int) (my - listY + scrollPixels);
@@ -1321,31 +1186,23 @@ public class OriginArsenalScreen extends Screen {
                     }
                 }
             } else if (activeTab == TAB_STUDIO) {
-                if (mx >= previewBoxX && mx <= previewBoxX + previewBoxW
-                        && my >= previewBoxY && my <= previewBoxY + previewBoxH) {
+                if (studioTabView.isInsidePreview(mx, my)) {
                     draggingPreview = true;
                     autoSpin = false;
                     return true;
                 }
-                for (ChromaBar bar : chromaBars) {
-                    if (bar.contains(mx, my)) {
-                        draggingChromaChannel = bar.channel();
-                        updateChromaChannelFromMouse(draggingChromaChannel, mx);
-                        return true;
-                    }
+                int ch = studioTabView.hitTestChromaBar(mx, my);
+                if (ch >= 0) {
+                    draggingChromaChannel = ch;
+                    updateChromaChannelFromMouse(ch, mx);
+                    return true;
                 }
-                for (PillRect pill : studioPills) {
-                    if (pill.contains(mx, my)) {
-                        pill.action().run();
-                        return true;
-                    }
+                if (studioTabView.handlePillClick(mx, my)) {
+                    return true;
                 }
             } else if (activeTab == TAB_PROFILES) {
-                for (PillRect pill : profilePills) {
-                    if (pill.contains(mx, my)) {
-                        pill.action().run();
-                        return true;
-                    }
+                if (profilesTabView.handleClick(mx, my)) {
+                    return true;
                 }
             }
         }
@@ -1455,7 +1312,7 @@ public class OriginArsenalScreen extends Screen {
         gui.fill(panelLeft, panelTop, panelLeft + panelW, panelTop + panelH, 0xEE0D0A18);
         gui.outline(panelLeft, panelTop, panelW, panelH, 0xFFC084FC);
         gui.fill(panelLeft + 1, panelTop + 17, panelLeft + panelW - 1, panelTop + 18, 0x779333EA);
-        gui.fill(leftColX + leftColW + 4, panelTop + 20, leftColX + leftColW + 5, panelTop + panelH - 6, 0x557C3AED);
+        gui.fill(leftColX + leftColW + 3, panelTop + 20, leftColX + leftColW + 4, panelTop + panelH - 6, 0x557C3AED);
     }
 
     @Override
@@ -1468,7 +1325,7 @@ public class OriginArsenalScreen extends Screen {
         hPose.pushMatrix();
         hPose.translate(leftColX, this.panelTop + 5.5f);
         hPose.scale(0.90f, 0.90f);
-        gui.text(this.font, fitText(titleStr, (int) ((leftColW + 6) / 0.90f)), 0, 0, 0xFFE9D5FF, false);
+        gui.text(this.font, OriginArsenalUi.fitText(this.font, titleStr, (int) ((leftColW + 6) / 0.90f)), 0, 0, 0xFFE9D5FF, false);
         hPose.popMatrix();
 
         String modeShort = freeBinds ? "Free: ON" : "Strict";
@@ -1481,24 +1338,36 @@ public class OriginArsenalScreen extends Screen {
 
         String stepHint = Component.translatable("jcraft.origin.arsenal.hint").getString();
         int hintRegionW = Math.max(40, listW - modeW - 12);
-        drawScaledCenteredText(gui, stepHint, listX + hintRegionW * 0.5f, panelTop + 6.5f,
+        OriginArsenalUi.drawScaledCenteredText(gui, this.font, stepHint, listX + hintRegionW * 0.5f, panelTop + 6.5f,
                 0.70f, hintRegionW, 0xFFC4B5FD);
 
-        // Left column: 9 active binds
         renderLeftBindColumn(gui, mouseX, mouseY, freeBinds);
-
-        // Right header tabs
         renderTabSwitcher(gui, mouseX, mouseY);
 
-        // Active tab body
         switch (activeTab) {
-            case TAB_SKILLS -> renderSkillsTab(gui, mouseX, mouseY, freeBinds);
-            case TAB_STUDIO -> renderStudioTab(gui, mouseX, mouseY, partialTick);
-            case TAB_PROFILES -> renderProfilesAndSynergiesTab(gui, mouseX, mouseY);
+            case TAB_SKILLS -> this.hoveredSkill = skillsTabView.render(
+                    gui, this.font, mouseX, mouseY,
+                    this.listX, this.listW, this.listY, this.listBottom,
+                    ROW_H, ROW_GAP, this.scrollPixels, getMaxScroll(),
+                    this.selectedCategory, this.selectedSlot, this.selectedSkillIdx,
+                    this.localLoadout, this.filteredSkills);
+            case TAB_STUDIO -> {
+                ensurePreviewEntity();
+                this.rendered3DPreview = studioTabView.render(
+                        gui, this.font, mouseX, mouseY, partialTick, this.contentTop,
+                        this.previewOrigin, getCurrentSkin(), getOriginSkinLabel(getCurrentSkin()),
+                        this.previewYawDeg, this.previewPitchDeg, this.autoSpin,
+                        this.previewAnimState, this.previewAnimTicks,
+                        this.chromaEnabled, this.chromaR, this.chromaG, this.chromaB, getCurrentPackedRgb());
+            }
+            case TAB_PROFILES -> profilesTabView.render(
+                    gui, this.font, mouseX, mouseY,
+                    this.listX, this.listW, this.contentTop, this.contentBottom,
+                    this.editingProfileIdx, this.profileDraftNames,
+                    this::getOriginSkinLabel, this.cachedSynergies);
             default -> {}
         }
 
-        // Bottom description / toast banner + footer status
         renderFooter(gui, mouseX, mouseY, freeBinds);
     }
 
@@ -1531,21 +1400,21 @@ public class OriginArsenalScreen extends Screen {
             String standShort = resolved != null ? resolved.standType().getData().getInfo().getName().getString() : "";
 
             int tx = leftColX + 24;
-            int maxW = Math.max(40, leftColW - 27);
+            int maxW = Math.max(28, leftColW - 26);
             int topLineY = sy + (slotH >= 20 ? 2 : 1);
             int subLineY = sy + (slotH >= 20 ? 10 : 9);
             var sPose = gui.pose();
             sPose.pushMatrix();
             sPose.translate(tx, topLineY);
-            sPose.scale(0.80f, 0.80f);
-            gui.text(this.font, fitText((active ? "§e" : "§d") + slotTitle + " §7• §f" + standShort, (int) (maxW / 0.80f)),
-                    0, 0, 0xFFE9D5FF, false);
+            sPose.scale(0.78f, 0.78f);
+            gui.text(this.font, OriginArsenalUi.fitText(this.font, (active ? "§e" : "§d") + slotTitle + " §7• §f" + standShort,
+                    (int) (maxW / 0.78f)), 0, 0, 0xFFE9D5FF, false);
             sPose.popMatrix();
 
             sPose.pushMatrix();
             sPose.translate(tx, subLineY);
-            sPose.scale(0.85f, 0.85f);
-            gui.text(this.font, fitText(moveLabel, (int) (maxW / 0.85f)),
+            sPose.scale(0.82f, 0.82f);
+            gui.text(this.font, OriginArsenalUi.fitText(this.font, moveLabel, (int) (maxW / 0.82f)),
                     0, 0, active ? 0xFFFDE68A : 0xFFC4B5FD, false);
             sPose.popMatrix();
         }
@@ -1569,484 +1438,13 @@ public class OriginArsenalScreen extends Screen {
             if (t == TAB_PROFILES && cachedSynergies.activeCount() > 0) {
                 label = label + " (" + cachedSynergies.activeCount() + ")";
             }
-            drawScaledCenteredText(gui, label, p.x() + p.w() / 2.0f, p.y() + 3.5f, 0.76f, p.w() - 6,
-                    sel ? 0xFFFDE68A : 0xFFE9D5FF);
-        }
-    }
-
-    private void renderSkillsTab(GuiGraphicsExtractor gui, int mouseX, int mouseY, boolean freeBinds) {
-        OriginSkillCatalog.SkillCategory[] cats = OriginSkillCatalog.SkillCategory.values();
-        for (int i = 0; i < Math.min(cats.length, categoryPills.size()); i++) {
-            PillRect p = categoryPills.get(i);
-            OriginSkillCatalog.SkillCategory cat = cats[i];
-            boolean sel = (cat == selectedCategory);
-            boolean hov = p.contains(mouseX, mouseY);
-            gui.fill(p.x(), p.y(), p.x() + p.w(), p.y() + p.h(),
-                    sel ? 0xEE3B0764 : (hov ? 0xDD25133E : 0xBB140D24));
-            gui.outline(p.x(), p.y(), p.w(), p.h(),
-                    sel ? 0xFFE879F9 : (hov ? 0xFFA855F7 : 0x557C3AED));
-            String cLabel = Component.translatable(cat.getTranslationKey()).getString();
-            drawScaledCenteredText(gui, cLabel, p.x() + p.w() / 2.0f, p.y() + 3.0f, 0.70f, p.w() - 4,
-                    sel ? 0xFFFDE68A : 0xFFD8B4FE);
-        }
-
-        List<OriginSkillCatalog.LoadoutPreset> presets = OriginSkillCatalog.getPresets();
-        for (int i = 0; i < presetPills.size(); i++) {
-            PillRect p = presetPills.get(i);
-            boolean isReset = (i >= presets.size());
-            boolean hov = p.contains(mouseX, mouseY);
-            gui.fill(p.x(), p.y(), p.x() + p.w(), p.y() + p.h(),
-                    hov ? (isReset ? 0xDD3F1522 : 0xEE2B1648) : (isReset ? 0xBB230D16 : 0xBB18102C));
-            gui.outline(p.x(), p.y(), p.w(), p.h(),
-                    hov ? (isReset ? 0xFFF87171 : 0xFFC084FC) : (isReset ? 0x77EF4444 : 0x669333EA));
-            String pLabel = isReset
-                    ? Component.translatable("jcraft.origin.arsenal.reset").getString()
-                    : Component.translatable(presets.get(i).titleKey()).getString();
-            drawScaledCenteredText(gui, pLabel, p.x() + p.w() / 2.0f, p.y() + 3.5f, 0.74f, p.w() - 4,
-                    isReset ? 0xFFFCA5A5 : 0xFFE9D5FF);
-        }
-
-        this.hoveredSkill = null;
-        String currentEquippedId = localLoadout.get(selectedSlot);
-
-        gui.enableScissor(listX - 1, listY, listX + listW + 1, listBottom);
-        if (filteredSkills.isEmpty()) {
-            gui.centeredText(this.font, Component.translatable("jcraft.origin.arsenal.no_results"),
-                    listX + listW / 2, listY + 24, 0xFF9CA3AF);
-        } else {
-            for (int i = 0; i < filteredSkills.size(); i++) {
-                OriginSkillCatalog.SkillEntry entry = filteredSkills.get(i);
-                int ry = listY + i * (ROW_H + ROW_GAP) - scrollPixels;
-                if (ry + ROW_H < listY || ry > listBottom) {
-                    continue;
-                }
-                boolean equipped = entry.id().equals(currentEquippedId);
-                boolean cursorSel = (i == selectedSkillIdx);
-                MoveClass otherOwner = equipped ? null : OriginSkillCatalog.findSlotContaining(localLoadout, selectedSlot, entry.id());
-                boolean rowHover = mouseX >= listX && mouseX <= listX + listW
-                        && mouseY >= Math.max(listY, ry) && mouseY <= Math.min(listBottom, ry + ROW_H);
-                if (rowHover) {
-                    this.hoveredSkill = entry;
-                }
-
-                int bg = equipped ? 0xDD1A2E2A : (cursorSel ? 0xEE351759 : (otherOwner != null ? 0xCC1E2038 : (rowHover ? 0xEE2B1648 : 0xAA150E26)));
-                int border = cursorSel ? 0xFFFBBF24 : (equipped ? 0xFF34D399 : (otherOwner != null ? 0xFF38BDF8 : (rowHover ? 0xFFE879F9 : 0x557C3AED)));
-                gui.fill(listX, ry, listX + listW, ry + ROW_H, bg);
-                gui.outline(listX, ry, listW, ROW_H, border);
-
-                JCraftAbilityHud.renderIcon(gui, listX + 2, ry + 1, entry.standId(), entry.getIconName());
-
-                AbstractMove<?, ?> move = entry.templateMove();
-                String moveTitle = move.getName().getString();
-                if (equipped) {
-                    moveTitle = "✓ " + moveTitle;
-                } else if (otherOwner != null) {
-                    moveTitle = "⇄ " + moveTitle;
-                } else if (cursorSel) {
-                    moveTitle = "➤ " + moveTitle;
-                }
-                String standTitle = entry.standType().getData().getInfo().getName().getString()
-                        + " [" + entry.sourceSlot().getFriendlyName().getString() + "]";
-
-                int rightPad = 6;
-                float standScale = 0.80f;
-                int standW = Math.round(this.font.width(standTitle) * standScale);
-                var tPose = gui.pose();
-                tPose.pushMatrix();
-                tPose.translate(listX + listW - standW - rightPad, ry + 3);
-                tPose.scale(standScale, standScale);
-                gui.text(this.font, standTitle, 0, 0, equipped ? 0xFF6EE7B7 : (otherOwner != null ? 0xFF7DD3FC : 0xFFC084FC), false);
-                tPose.popMatrix();
-
-                int textLeft = listX + 26;
-                int titleMaxW = Math.max(50, listW - 32 - standW - rightPad);
-                gui.text(this.font, fitText(moveTitle, titleMaxW), textLeft, ry + 3,
-                        equipped ? 0xFFA7F3D0 : (otherOwner != null ? 0xFFBAE6FD : 0xFFF3E8FF), true);
-
-                String actionTag = equipped
-                        ? Component.translatable("jcraft.origin.arsenal.equipped_btn").getString()
-                        : (otherOwner != null
-                                ? Component.translatable("jcraft.origin.arsenal.swap_btn", slotKeyBadge(otherOwner)).getString()
-                                : Component.translatable("jcraft.origin.arsenal.equip_btn").getString());
-                float actScale = 0.74f;
-                int actW = Math.round(this.font.width(actionTag) * actScale) + 6;
-                int actX = listX + listW - actW - 4;
-                int actY = ry + 13;
-                int pillFill = equipped ? 0xCC064E3B : (otherOwner != null ? 0xCC0C3547 : (rowHover ? 0xEE581C87 : 0x99261342));
-                int pillBorder = equipped ? 0xFF34D399 : (otherOwner != null ? 0xFF38BDF8 : (rowHover ? 0xFFE879F9 : 0x889333EA));
-                int pillText = equipped ? 0xFFA7F3D0 : (otherOwner != null ? 0xFFBAE6FD : (rowHover ? 0xFFFDE68A : 0xFFC4B5FD));
-                gui.fill(actX, actY, actX + actW, actY + 10, pillFill);
-                gui.outline(actX, actY, actW, 10, pillBorder);
-                drawScaledCenteredText(gui, actionTag, actX + actW / 2.0f, actY + 2.0f, actScale, actW - 2, pillText);
-
-                String dmgStr = (move instanceof AbstractSimpleAttack<?, ?> atk)
-                        ? String.format(Locale.ROOT, "%.1f", atk.getDamage())
-                        : "-";
-                String cdStr = String.format(Locale.ROOT, "%.1f", move.getCooldown() / 20.0f);
-                String catStr = Component.translatable(entry.category().getTranslationKey()).getString();
-                String stats = Component.translatable("jcraft.origin.arsenal.stats",
-                        dmgStr, cdStr, move.getArmor(), catStr).getString();
-                int statsMaxW = Math.max(40, listW - 32 - (actW + 8));
-                tPose.pushMatrix();
-                tPose.translate(textLeft, ry + 15);
-                tPose.scale(0.82f, 0.82f);
-                gui.text(this.font, fitText(stats, (int) (statsMaxW / 0.82f)), 0, 0, 0xFFA78BFA, false);
-                tPose.popMatrix();
-            }
-        }
-        gui.disableScissor();
-        gui.fill(listX, listBottom + 1, listX + listW, listBottom + 2, 0x667C3AED);
-
-        int maxScroll = getMaxScroll();
-        if (maxScroll > 0) {
-            int barH = listBottom - listY;
-            int thumbH = Math.max(16, (int) (barH * (barH / (double) (barH + maxScroll))));
-            int thumbY = listY + (int) ((barH - thumbH) * (scrollPixels / (double) maxScroll));
-            gui.fill(listX + listW - 3, listY, listX + listW - 1, listBottom, 0x337C3AED);
-            gui.fill(listX + listW - 3, thumbY, listX + listW - 1, thumbY + thumbH, 0xFFC084FC);
-        }
-    }
-
-    private void renderStudioTab(GuiGraphicsExtractor gui, int mouseX, int mouseY, float partialTick) {
-        // Left: Live 3D Rotating Preview Box
-        int glowAccent = chromaEnabled ? (0xFF000000 | getCurrentPackedRgb()) : 0xFFC084FC;
-        gui.fill(previewBoxX, previewBoxY, previewBoxX + previewBoxW, previewBoxY + previewBoxH, 0xDD070510);
-        gui.outline(previewBoxX, previewBoxY, previewBoxW, previewBoxH, glowAccent);
-        // Subtle floor pedestal ellipse highlight
-        int pedY = previewBoxY + previewBoxH - 12;
-        gui.fill(previewBoxX + 16, pedY, previewBoxX + previewBoxW - 16, pedY + 2, (glowAccent & 0x00FFFFFF) | 0x66000000);
-
-        ensurePreviewEntity();
-        if (previewOrigin != null) {
-            int skin = getCurrentSkin();
-            previewOrigin.setSkin(skin);
-            previewOrigin.setCustomGlowRgb(chromaEnabled ? getCurrentPackedRgb() : -1);
-            LocalPlayer player = Minecraft.getInstance().player;
-            if (player != null) {
-                previewOrigin.setPos(player.getX(), player.getY() + 1.0, player.getZ());
-            }
-            previewOrigin.yBodyRot = 180.0f;
-            previewOrigin.yBodyRotO = 180.0f;
-            previewOrigin.setYRot(180.0f);
-            previewOrigin.yRotO = 180.0f;
-            previewOrigin.yHeadRot = 180.0f;
-            previewOrigin.yHeadRotO = 180.0f;
-            previewOrigin.setXRot(0.0f);
-            previewOrigin.xRotO = 0.0f;
-
-            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-            EntityRenderState state = dispatcher.extractEntity(previewOrigin, partialTick);
-            state.shadowPieces.clear();
-            state.outlineColor = 0;
-
-            float scale = Mth.clamp(Math.min(previewBoxW * 0.25f, previewBoxH * 0.28f), 26.0f, 50.0f);
-            Vector3f translation = new Vector3f(0.0f, previewOrigin.getBbHeight() * 0.56f + 0.14f, 0.0f);
-            Quaternionf rot = new Quaternionf()
-                    .rotateZ((float) Math.PI)
-                    .rotateX((float) Math.toRadians(previewPitchDeg))
-                    .rotateY((float) Math.toRadians(previewYawDeg));
-            Quaternionf camAngle = new Quaternionf().rotateX((float) Math.toRadians(previewPitchDeg));
-            gui.entity(state, scale, translation, rot, camAngle,
-                    previewBoxX + 2, previewBoxY + 2,
-                    previewBoxX + previewBoxW - 2, previewBoxY + previewBoxH - 2);
-            rendered3DPreview = true;
-        }
-
-        drawScaledCenteredText(gui,
-                Component.translatable("jcraft.origin.studio.drag_hint").getString(),
-                previewBoxX + previewBoxW / 2.0f, previewBoxY + 4, 0.70f, previewBoxW - 8, 0xCCDDD6FE);
-
-        // Skin arrows & studio controls below preview box
-        if (studioPills.size() >= 4) {
-            PillRect prevBtn = studioPills.get(0);
-            PillRect nextBtn = studioPills.get(1);
-            drawPillButton(gui, prevBtn, "◀", mouseX, mouseY, 0xEE2B1648, 0xFFA855F7, 0xFFF3E8FF);
-            drawPillButton(gui, nextBtn, "▶", mouseX, mouseY, 0xEE2B1648, 0xFFA855F7, 0xFFF3E8FF);
-            int labelX = prevBtn.x() + prevBtn.w() + 2;
-            int labelW = Math.max(20, nextBtn.x() - labelX - 2);
-            gui.fill(labelX, prevBtn.y(), labelX + labelW, prevBtn.y() + prevBtn.h(), 0xBB140D24);
-            gui.outline(labelX, prevBtn.y(), labelW, prevBtn.h(), 0x777C3AED);
-            drawScaledCenteredText(gui, getOriginSkinLabel(getCurrentSkin()),
-                    labelX + labelW / 2.0f, prevBtn.y() + 3.5f, 0.74f, labelW - 4, 0xFFFDE68A);
-
-            PillRect spinBtn = studioPills.get(2);
-            PillRect summonBtn = studioPills.get(3);
-            String spinText = (autoSpin ? "⟳ " : "⏸ ") + Component.translatable("jcraft.origin.studio.spin").getString();
-            drawPillButton(gui, spinBtn, spinText, mouseX, mouseY,
-                    autoSpin ? 0xEE3B0764 : 0xBB18102C, autoSpin ? 0xFFE879F9 : 0x667C3AED,
-                    autoSpin ? 0xFFFDE68A : 0xFFC4B5FD);
-            drawPillButton(gui, summonBtn, "✦ " + Component.translatable("jcraft.origin.studio.summon").getString(),
-                    mouseX, mouseY, 0xEE271546, 0xFFC084FC, 0xFFE9D5FF);
-        }
-
-        // Studio combat animation preview row (last STUDIO_ANIM_SPECS.size() pills in studioPills)
-        int animStartIdx = studioPills.size() - STUDIO_ANIM_SPECS.size();
-        for (int i = 0; i < STUDIO_ANIM_SPECS.size() && animStartIdx + i < studioPills.size(); i++) {
-            StudioAnimSpec spec = STUDIO_ANIM_SPECS.get(i);
-            PillRect animBtn = studioPills.get(animStartIdx + i);
-            boolean activeAnim = previewAnimTicks > 0 && previewAnimState == spec.state();
-            drawPillButton(gui, animBtn,
-                    Component.translatable(spec.labelKey()).getString(),
-                    mouseX, mouseY,
-                    activeAnim ? 0xEE4C1D95 : 0xBB160E28,
-                    activeAnim ? 0xFFF0ABFC : 0x889333EA,
-                    activeAnim ? 0xFFFDE68A : 0xFFD8B4FE);
-        }
-
-        // Right: Chroma RGB Color Forge
-        int rightPaneX = previewBoxX + previewBoxW + 8;
-        int rightPaneW = Math.max(88, (this.listX + this.listW) - rightPaneX);
-        var pPose = gui.pose();
-        pPose.pushMatrix();
-        pPose.translate(rightPaneX, this.contentTop + 1);
-        pPose.scale(0.84f, 0.84f);
-        gui.text(this.font, Component.translatable("jcraft.origin.chroma.title"), 0, 0, 0xFFE9D5FF, false);
-        pPose.popMatrix();
-
-        // Swatch preview + toggle pill (index 4 in studioPills)
-        if (studioPills.size() >= 5) {
-            PillRect togglePill = studioPills.get(4);
-            int previewHex = chromaEnabled ? (0xFF000000 | getCurrentPackedRgb()) : 0xFF4B5563;
-            String toggleLabel = chromaEnabled
-                    ? Component.translatable("jcraft.origin.chroma.enabled").getString()
-                            + " #" + String.format(Locale.ROOT, "%06X", getCurrentPackedRgb())
-                    : Component.translatable("jcraft.origin.chroma.disabled").getString();
-            drawPillButton(gui, togglePill, toggleLabel, mouseX, mouseY,
-                    chromaEnabled ? 0xEE18302A : 0xBB160E28,
-                    chromaEnabled ? 0xFF34D399 : 0x889333EA,
-                    chromaEnabled ? 0xFFA7F3D0 : 0xFFD8B4FE);
-            gui.fill(togglePill.x() + 3, togglePill.y() + 3, togglePill.x() + 11, togglePill.y() + 11, previewHex);
-            gui.outline(togglePill.x() + 3, togglePill.y() + 3, 8, 8, 0xFFFFFFFF);
-        }
-
-        // R / G / B Gradient Bars
-        String[] chLabels = {"R", "G", "B"};
-        int[] chVals = {chromaR, chromaG, chromaB};
-        for (int i = 0; i < chromaBars.size(); i++) {
-            ChromaBar bar = chromaBars.get(i);
-            gui.text(this.font, chLabels[i], rightPaneX + 2, bar.y() + 1,
-                    i == 0 ? 0xFFFCA5A5 : (i == 1 ? 0xFF6EE7B7 : 0xFF93C5FD), false);
-
-            int segs = 16;
-            for (int s = 0; s < segs; s++) {
-                int sx0 = bar.x() + (s * bar.w()) / segs;
-                int sx1 = bar.x() + ((s + 1) * bar.w()) / segs;
-                int c = Math.round(255.0f * (s + 0.5f) / segs);
-                int segColor = switch (i) {
-                    case 0 -> 0xFF000000 | (c << 16) | ((chromaG / 3) << 8) | (chromaB / 3);
-                    case 1 -> 0xFF000000 | ((chromaR / 3) << 16) | (c << 8) | (chromaB / 3);
-                    default -> 0xFF000000 | ((chromaR / 3) << 16) | ((chromaG / 3) << 8) | c;
-                };
-                gui.fill(sx0, bar.y() + 1, sx1, bar.y() + bar.h() - 1, segColor);
-            }
-            gui.outline(bar.x(), bar.y(), bar.w(), bar.h(), 0xAA9333EA);
-
-            int knobX = bar.x() + Math.round((chVals[i] / 255.0f) * Math.max(1, bar.w() - 4));
-            gui.fill(knobX, bar.y() - 1, knobX + 4, bar.y() + bar.h() + 1, 0xFFFDE68A);
-            gui.outline(knobX, bar.y() - 1, 4, bar.h() + 2, 0xFF1E1B4B);
-
-            pPose.pushMatrix();
-            pPose.translate(bar.x() + bar.w() + 4, bar.y() + 1.5f);
-            pPose.scale(0.80f, 0.80f);
-            gui.text(this.font, String.format(Locale.ROOT, "%3d", chVals[i]), 0, 0, 0xFFE9D5FF, false);
-            pPose.popMatrix();
-        }
-
-        if (!chromaBars.isEmpty()) {
-            int swatchLabelY = chromaBars.get(chromaBars.size() - 1).y() + 14;
-            pPose.pushMatrix();
-            pPose.translate(rightPaneX, swatchLabelY);
-            pPose.scale(0.76f, 0.76f);
-            gui.text(this.font, Component.translatable("jcraft.origin.chroma.swatches"), 0, 0, 0xFFC4B5FD, false);
-            pPose.popMatrix();
-        }
-
-        // Preset color swatches (studioPills indices 5 .. 5 + CHROMA_SWATCHES.length - 1)
-        for (int i = 0; i < CHROMA_SWATCHES.length; i++) {
-            int pIdx = 5 + i;
-            if (pIdx >= studioPills.size()) break;
-            PillRect sw = studioPills.get(pIdx);
-            int rgb = CHROMA_SWATCHES[i];
-            boolean sel = chromaEnabled && getCurrentPackedRgb() == rgb;
-            boolean hov = sw.contains(mouseX, mouseY);
-            gui.fill(sw.x(), sw.y(), sw.x() + sw.w(), sw.y() + sw.h(), 0xFF000000 | rgb);
-            gui.outline(sw.x(), sw.y(), sw.w(), sw.h(), sel ? 0xFFFFFFFF : (hov ? 0xFFFDE68A : 0x883B0764));
-        }
-
-        // Reset Chroma button
-        int resetIdx = 5 + CHROMA_SWATCHES.length;
-        if (resetIdx < studioPills.size()) {
-            drawPillButton(gui, studioPills.get(resetIdx),
-                    Component.translatable("jcraft.origin.chroma.reset").getString(),
-                    mouseX, mouseY, 0xBB230D16, 0x88EF4444, 0xFFFCA5A5);
-        }
-    }
-
-    private void renderProfilesAndSynergiesTab(GuiGraphicsExtractor gui, int mouseX, int mouseY) {
-        var pPose = gui.pose();
-        int codeBtnW = Math.min(62, Math.max(46, this.listW / 5));
-        int titleMaxW = Math.max(48, this.listW - codeBtnW * 2 - 8);
-        pPose.pushMatrix();
-        pPose.translate(this.listX, this.contentTop);
-        pPose.scale(0.78f, 0.78f);
-        gui.text(this.font, fitText(Component.translatable("jcraft.origin.profiles.title").getString(),
-                (int) (titleMaxW / 0.78f)), 0, 0, 0xFFE9D5FF, false);
-        pPose.popMatrix();
-
-        LocalPlayer player = Minecraft.getInstance().player;
-        CommonStandComponent comp = player != null ? JComponentPlatformUtils.getStandComponent(player) : null;
-
-        int cardsTop = this.contentTop + 12;
-        int totalH = Math.max(115, this.contentBottom - cardsTop);
-        int profilesSectionH = Math.max(60, Math.min(96, (int) (totalH * 0.43f)));
-        int cardGap = 3;
-        int cardW = (this.listW - cardGap) / 2;
-        int cardH = Math.max(28, (profilesSectionH - cardGap) / 2);
-
-        for (int i = 0; i < OriginProfile.MAX_PROFILES; i++) {
-            int col = i % 2;
-            int row = i / 2;
-            int cx = this.listX + col * (cardW + cardGap);
-            int cy = cardsTop + row * (cardH + cardGap);
-            OriginProfile saved = comp != null ? comp.getOriginProfile(i) : null;
-            boolean hasData = saved != null;
-
-            gui.fill(cx, cy, cx + cardW, cy + cardH, hasData ? 0xDD17112B : 0x99100B1C);
-            gui.outline(cx, cy, cardW, cardH, hasData ? 0xFFA855F7 : 0x555B21B6);
-
-            if (editingProfileIdx != i) {
-                String headerTitle = (i + 1) + ". " + (hasData ? saved.name() : profileDraftNames[i]);
-                pPose.pushMatrix();
-                pPose.translate(cx + 4, cy + 2.5f);
-                pPose.scale(0.76f, 0.76f);
-                gui.text(this.font, fitText(headerTitle, (int) ((cardW - 22) / 0.76f)), 0, 0,
-                        hasData ? 0xFFFDE68A : 0xFFA78BFA, false);
-                pPose.popMatrix();
-            }
-
-            // Subline: Skin + Chroma swatch (or Empty Slot)
-            int subY = cy + (cardH >= 32 ? 12 : 10);
-            if (hasData) {
-                int dotColor = saved.customGlowRgb() >= 0 ? (0xFF000000 | saved.customGlowRgb()) : 0xFF9333EA;
-                gui.fill(cx + 4, subY, cx + 9, subY + 5, dotColor);
-                gui.outline(cx + 4, subY, 5, 5, 0xCCFFFFFF);
-                String meta = getOriginSkinLabel(saved.skin())
-                        + (saved.customGlowRgb() >= 0 ? String.format(Locale.ROOT, " • #%06X", saved.customGlowRgb()) : "");
-                pPose.pushMatrix();
-                pPose.translate(cx + 12, subY);
-                pPose.scale(0.68f, 0.68f);
-                gui.text(this.font, fitText(meta, (int) ((cardW - 18) / 0.68f)), 0, 0, 0xFFD8B4FE, false);
-                pPose.popMatrix();
-            } else {
-                pPose.pushMatrix();
-                pPose.translate(cx + 4, subY);
-                pPose.scale(0.68f, 0.68f);
-                gui.text(this.font, fitText(Component.translatable("jcraft.origin.profile.empty").getString(),
-                        (int) ((cardW - 10) / 0.68f)), 0, 0, 0xFF9CA3AF, false);
-                pPose.popMatrix();
-            }
-
-            int pillBase = i * 4;
-            if (pillBase + 3 < profilePills.size()) {
-                boolean editingThis = (editingProfileIdx == i);
-                drawPillButton(gui, profilePills.get(pillBase),
-                        editingThis ? "✓" : "✎",
-                        mouseX, mouseY,
-                        editingThis ? 0xEE183830 : 0xAA251342,
-                        editingThis ? 0xFF34D399 : 0x889333EA,
-                        editingThis ? 0xFFA7F3D0 : 0xFFD8B4FE);
-                drawPillButton(gui, profilePills.get(pillBase + 1),
-                        Component.translatable("jcraft.origin.profile.load").getString(),
-                        mouseX, mouseY, hasData ? 0xEE183830 : 0x66161420,
-                        hasData ? 0xFF34D399 : 0x444B5563, hasData ? 0xFFA7F3D0 : 0xFF6B7280);
-                drawPillButton(gui, profilePills.get(pillBase + 2),
-                        Component.translatable("jcraft.origin.profile.save").getString(),
-                        mouseX, mouseY, 0xEE2B1648, 0xFFC084FC, 0xFFE9D5FF);
-                drawPillButton(gui, profilePills.get(pillBase + 3), "✕",
-                        mouseX, mouseY, hasData ? 0xCC3B1320 : 0x551A121C,
-                        hasData ? 0xFFF87171 : 0x444B5563, hasData ? 0xFFFCA5A5 : 0xFF6B7280);
-            }
-        }
-
-        int codeBase = OriginProfile.MAX_PROFILES * 4;
-        if (codeBase + 1 < profilePills.size()) {
-            drawPillButton(gui, profilePills.get(codeBase),
-                    Component.translatable("jcraft.origin.profile.copy_code").getString(),
-                    mouseX, mouseY, 0xEE23133D, 0xFFA855F7, 0xFFE9D5FF);
-            drawPillButton(gui, profilePills.get(codeBase + 1),
-                    Component.translatable("jcraft.origin.profile.paste_code").getString(),
-                    mouseX, mouseY, 0xEE16302B, 0xFF34D399, 0xFFA7F3D0);
-        }
-
-        // Bottom half: Passive Synergies (guaranteed to fit above contentBottom even at 427x240)
-        int actualCardsEnd = cardsTop + 2 * cardH + cardGap;
-        int synHeaderY = actualCardsEnd + 3;
-        pPose.pushMatrix();
-        pPose.translate(this.listX, synHeaderY);
-        pPose.scale(0.76f, 0.76f);
-        gui.text(this.font, Component.translatable("jcraft.origin.synergies.title"), 0, 0, 0xFFE9D5FF, false);
-        pPose.popMatrix();
-
-        int synStartY = synHeaderY + 10;
-        List<OriginSynergy.SynergyStatus> statuses = cachedSynergies.statuses();
-        int availSynH = Math.max(55, this.contentBottom - synStartY);
-        int synPitch = Math.max(11, Math.min(24, availSynH / Math.max(1, statuses.size())));
-        int synH = Math.max(9, synPitch - 2);
-        for (int i = 0; i < statuses.size(); i++) {
-            OriginSynergy.SynergyStatus st = statuses.get(i);
-            int sy = synStartY + i * synPitch;
-            boolean act = st.active();
-            gui.fill(this.listX, sy, this.listX + this.listW, sy + synH, act ? 0xDD132B24 : 0x99120D22);
-            gui.outline(this.listX, sy, this.listW, synH, act ? 0xFF34D399 : 0x556D28D9);
-
-            String title = Component.translatable(st.type().getTitleKey()).getString();
-            String desc = Component.translatable(st.type().getDescKey()).getString();
-            String progress = act
-                    ? Component.translatable("jcraft.origin.synergy.active").getString() + " (" + st.count() + "/" + st.required() + ")"
-                    : (st.count() + "/" + st.required());
-
-            float rowScale = synH >= 15 ? 0.74f : 0.68f;
-            float rowTextY = sy + Math.max(1.5f, (synH - 7.0f * rowScale) * 0.5f);
-            if (synH >= 18) {
-                rowTextY = sy + 2.5f;
-            }
-
-            int progW = Math.round(this.font.width(progress) * rowScale);
-            pPose.pushMatrix();
-            pPose.translate(this.listX + this.listW - progW - 5, rowTextY);
-            pPose.scale(rowScale, rowScale);
-            gui.text(this.font, progress, 0, 0, act ? 0xFF34D399 : 0xFFA78BFA, false);
-            pPose.popMatrix();
-
-            pPose.pushMatrix();
-            pPose.translate(this.listX + 5, rowTextY);
-            pPose.scale(rowScale, rowScale);
-            gui.text(this.font, fitText(title, (int) (Math.max(40, (this.listW - progW - 14) * 0.42f) / rowScale)),
-                    0, 0, act ? 0xFFA7F3D0 : 0xFFE9D5FF, false);
-            pPose.popMatrix();
-
-            if (synH >= 18) {
-                pPose.pushMatrix();
-                pPose.translate(this.listX + 5, sy + 11.0f);
-                pPose.scale(0.70f, 0.70f);
-                gui.text(this.font, fitText(desc, (int) ((this.listW - 12) / 0.70f)),
-                        0, 0, act ? 0xFF6EE7B7 : 0xFFC4B5FD, false);
-                pPose.popMatrix();
-            } else {
-                int descX = this.listX + Math.max(76, (int) (this.listW * 0.38f));
-                int descMaxW = Math.max(30, this.listX + this.listW - progW - 10 - descX);
-                pPose.pushMatrix();
-                pPose.translate(descX, rowTextY);
-                pPose.scale(rowScale - 0.04f, rowScale - 0.04f);
-                gui.text(this.font, fitText(desc, (int) (descMaxW / (rowScale - 0.04f))),
-                        0, 0, act ? 0xFF6EE7B7 : 0xFFC4B5FD, false);
-                pPose.popMatrix();
-            }
+            OriginArsenalUi.drawScaledCenteredText(gui, this.font, label, p.x() + p.w() / 2.0f, p.y() + 3.5f,
+                    0.74f, p.w() - 6, sel ? 0xFFFDE68A : 0xFFE9D5FF);
         }
     }
 
     private void renderFooter(GuiGraphicsExtractor gui, int mouseX, int mouseY, boolean freeBinds) {
-        int descY = this.panelTop + this.panelH - 32;
+        int descY = this.panelTop + this.panelH - 31;
         boolean hasToast = statusMessage != null && System.currentTimeMillis() < statusUntilMs;
         var dPose = gui.pose();
         if (hasToast) {
@@ -2058,8 +1456,8 @@ public class OriginArsenalScreen extends Screen {
             gui.outline(listX, descY - 2, listW, 12, toastBorder);
             dPose.pushMatrix();
             dPose.translate(listX + 4, descY + 0.5f);
-            dPose.scale(0.82f, 0.82f);
-            gui.text(this.font, fitText(statusMessage, (int) ((listW - 8) / 0.82f)), 0, 0, toastColor, true);
+            dPose.scale(0.80f, 0.80f);
+            gui.text(this.font, OriginArsenalUi.fitText(this.font, statusMessage, (int) ((listW - 8) / 0.80f)), 0, 0, toastColor, true);
             dPose.popMatrix();
         } else if (activeTab == TAB_SKILLS) {
             String currentEquippedId = localLoadout.get(selectedSlot);
@@ -2074,7 +1472,7 @@ public class OriginArsenalScreen extends Screen {
                 if (!lines.isEmpty()) {
                     dPose.pushMatrix();
                     dPose.translate(listX, descY);
-                    dPose.scale(0.82f, 0.82f);
+                    dPose.scale(0.80f, 0.80f);
                     gui.text(this.font, lines.get(0), 0, 0, 0xFFD8B4FE, false);
                     dPose.popMatrix();
                 }
@@ -2083,12 +1481,12 @@ public class OriginArsenalScreen extends Screen {
             String synLine = Component.translatable("jcraft.origin.synergies.badge", cachedSynergies.activeCount()).getString();
             dPose.pushMatrix();
             dPose.translate(listX, descY);
-            dPose.scale(0.82f, 0.82f);
-            gui.text(this.font, synLine, 0, 0, cachedSynergies.activeCount() > 0 ? 0xFF34D399 : 0xFFA78BFA, false);
+            dPose.scale(0.80f, 0.80f);
+            gui.text(this.font, OriginArsenalUi.fitText(this.font, synLine, (int) (listW / 0.80f)), 0, 0,
+                    cachedSynergies.activeCount() > 0 ? 0xFF34D399 : 0xFFA78BFA, false);
             dPose.popMatrix();
         }
 
-        // Bottom-left footer badge
         if (footerSynergyBadge != null) {
             String badgeText = activeTab == TAB_SKILLS
                     ? (filteredSkills.size() + " • ✦" + cachedSynergies.activeCount())
@@ -2100,42 +1498,13 @@ public class OriginArsenalScreen extends Screen {
                     synCount > 0 ? (hov ? 0xEE183C32 : 0xBB102A23) : (hov ? 0xDD24133E : 0x99140D24));
             gui.outline(footerSynergyBadge.x(), footerSynergyBadge.y(), footerSynergyBadge.w(), footerSynergyBadge.h(),
                     synCount > 0 ? 0xFF34D399 : 0x667C3AED);
-            drawScaledCenteredText(gui, badgeText,
+            OriginArsenalUi.drawScaledCenteredText(gui, this.font, badgeText,
                     footerSynergyBadge.x() + footerSynergyBadge.w() / 2.0f,
-                    footerSynergyBadge.y() + 4.0f, 0.74f, footerSynergyBadge.w() - 6,
+                    footerSynergyBadge.y() + 4.0f, 0.72f, footerSynergyBadge.w() - 4,
                     synCount > 0 ? 0xFFA7F3D0 : 0xFFC4B5FD);
         }
     }
 
-    private void drawPillButton(GuiGraphicsExtractor gui, PillRect pill, String text,
-                                int mouseX, int mouseY, int bg, int border, int textColor) {
-        boolean hov = pill.contains(mouseX, mouseY);
-        gui.fill(pill.x(), pill.y(), pill.x() + pill.w(), pill.y() + pill.h(), hov ? (bg | 0x222222) : bg);
-        gui.outline(pill.x(), pill.y(), pill.w(), pill.h(), hov ? 0xFFFDE68A : border);
-        drawScaledCenteredText(gui, text, pill.x() + pill.w() / 2.0f, pill.y() + (pill.h() - 6) * 0.5f,
-                0.74f, Math.max(8, pill.w() - 4), textColor);
-    }
-
-    private void drawScaledCenteredText(GuiGraphicsExtractor gui, String text, float centerX, float y,
-                                        float scale, int maxUnscaledW, int color) {
-        String fitted = fitText(text, (int) (maxUnscaledW / scale));
-        float textW = this.font.width(fitted) * scale;
-        var pose = gui.pose();
-        pose.pushMatrix();
-        pose.translate(centerX - textW * 0.5f, y);
-        pose.scale(scale, scale);
-        gui.text(this.font, fitted, 0, 0, color, false);
-        pose.popMatrix();
-    }
-
-    private String fitText(String text, int maxW) {
-        if (this.font.width(text) <= maxW) {
-            return text;
-        }
-        return this.font.plainSubstrByWidth(text, Math.max(8, maxW - 8)) + "...";
-    }
-
-    // Coordinates & helpers for automated UI verification in ClientVisualDiagnostic
     public double getLeftSlotCenterX() {
         return leftColX + leftColW * 0.5;
     }

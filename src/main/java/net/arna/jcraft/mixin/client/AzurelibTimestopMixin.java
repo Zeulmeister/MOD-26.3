@@ -13,7 +13,7 @@ public class AzurelibTimestopMixin<K, T> {
 
     @Inject(method = "animate(Ljava/lang/Object;FZ)V", at = @At("HEAD"), cancellable = true)
     private void jcraft$freezeAzurelibAnimationInTimestop(T animatable, float partialTick, boolean isReRender, CallbackInfo ci) {
-        if (animatable instanceof Entity entity && JUtils.isAffectedByTimeStop(entity)) {
+        if (animatable instanceof Entity entity && (JUtils.isAffectedByTimeStop(entity) || JUtils.isInHitstop(entity))) {
             ci.cancel();
         }
     }

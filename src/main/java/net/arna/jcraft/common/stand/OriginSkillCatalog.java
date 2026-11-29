@@ -25,6 +25,7 @@ import net.arna.jcraft.common.attack.moves.shared.TossMove;
 import net.arna.jcraft.common.attack.moves.theworld.overheaven.ChargeOverwriteMove;
 import net.arna.jcraft.common.attack.moves.theworld.overheaven.OverwriteAttack;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
+import net.arna.jcraft.common.util.CooldownType;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -105,6 +106,7 @@ public final class OriginSkillCatalog {
 
     private static volatile List<SkillEntry> cachedCatalog = null;
     private static volatile Map<String, SkillEntry> cachedById = null;
+    private static volatile int catalogGeneration = 0;
 
     private static final List<LoadoutPreset> PRESETS = List.of(
             new LoadoutPreset("supreme_time_lord", "jcraft.origin.preset.supreme_time_lord", createSlotMap(
@@ -175,6 +177,11 @@ public final class OriginSkillCatalog {
     public static void invalidateCache() {
         cachedCatalog = null;
         cachedById = null;
+        catalogGeneration++;
+    }
+
+    public static int getCatalogGeneration() {
+        return catalogGeneration;
     }
 
     public static List<LoadoutPreset> getPresets() {
@@ -379,18 +386,23 @@ public final class OriginSkillCatalog {
                 continue;
             }
             boolean duplicate = usedIds.contains(candidate.id());
-            boolean exceedsUlts = maxUltimates > 0 && isUltimateSkill(candidate) && ultCount >= maxUltimates;
+            boolean exceedsUlts = maxUltimates >= 0 && isUltimateSkill(candidate) && ultCount >= maxUltimates;
             if (duplicate || exceedsUlts) {
                 SkillEntry defEntry = resolveForSlot(slot, getDefaultId(slot), freeBinds);
                 if (defEntry != null && !usedIds.contains(defEntry.id())
-                        && !(maxUltimates > 0 && isUltimateSkill(defEntry) && ultCount >= maxUltimates)) {
+                        && !(maxUltimates >= 0 && isUltimateSkill(defEntry) && ultCount >= maxUltimates)) {
                     candidate = defEntry;
                 } else {
                     SkillEntry replacement = findFirstSafeFallback(slot, freeBinds, usedIds, maxUltimates, ultCount);
                     if (replacement != null) {
                         candidate = replacement;
+                    } else if (exceedsUlts) {
+                        continue;
                     }
                 }
+            }
+            if (maxUltimates >= 0 && isUltimateSkill(candidate) && ultCount >= maxUltimates) {
+                continue;
             }
             usedIds.add(candidate.id());
             if (isUltimateSkill(candidate)) {
@@ -411,7 +423,7 @@ public final class OriginSkillCatalog {
             if (usedIds.contains(entry.id())) {
                 continue;
             }
-            if (maxUltimates > 0 && isUltimateSkill(entry) && currentUltCount >= maxUltimates) {
+            if (maxUltimates >= 0 && isUltimateSkill(entry) && currentUltCount >= maxUltimates) {
                 continue;
             }
             return entry;
@@ -528,6 +540,25 @@ public final class OriginSkillCatalog {
             case UTILITY -> OriginEntity.State.UTILITY;
             case TOSS -> OriginEntity.State.ITEM_TOSS_CHARGE;
         };
+    }
+
+    public static @Nullable CooldownType resolveBoundCooldownType(
+            final MoveClass targetSlot,
+            final MoveClass sourceSlot,
+            final @Nullable CooldownType sourceCooldown) {
+        if (sourceCooldown == null) {
+            return null;
+        }
+        if (sourceSlot == MoveClass.ULTIMATE) {
+            // Any Ultimate skill bound across slots shares the dedicated Ultimate cooldown.
+            return CooldownType.STAND_ULTIMATE;
+        }
+        if (sourceCooldown.isNonResettable()) {
+            // Preserve non-resettable cooldown types (e.g. STAND_BARRAGE, STAND_ULTIMATE, DASH)
+            // so rebinding moves into another slot cannot bypass Cooldown Cancel protections.
+            return sourceCooldown;
+        }
+        return targetSlot.getDefaultCooldownType();
     }
 
     public static void warmUpIfNeeded() {

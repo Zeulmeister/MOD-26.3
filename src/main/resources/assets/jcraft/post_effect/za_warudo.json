@@ -29,6 +29,21 @@
             "name": "VignetteStrength",
             "type": "float",
             "value": 0.65
+          },
+          {
+            "name": "Radius",
+            "type": "float",
+            "value": 0.0
+          },
+          {
+            "name": "Time",
+            "type": "float",
+            "value": 0.0
+          },
+          {
+            "name": "TintColor",
+            "type": "vec3",
+            "value": [0.88, 0.91, 1.06]
           }
         ]
       }
@@ -48,12 +63,7 @@
           {
             "name": "ColorModulate",
             "type": "vec4",
-            "value": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
+            "value": [1.0, 1.0, 1.0, 1.0]
           }
         ]
       }

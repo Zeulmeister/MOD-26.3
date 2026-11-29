@@ -40,6 +40,12 @@ public interface JEventsRegistry {
         });
         PlayerEvent.PLAYER_QUIT.register((player) -> {
             net.arna.jcraft.JCraft.stopTimestop(player);
+            net.arna.jcraft.JCraft.clearPlayerState(player);
+            net.arna.jcraft.api.misc.ConditionalFlightHandler.clearForPlayer(player);
+            net.arna.jcraft.common.network.c2s.PlayerInputPacket.clear(player);
+            net.arna.jcraft.common.network.c2s.StandBlockPacket.clear(player);
+            net.arna.jcraft.common.network.c2s.PredictionTriggerPacket.clear(player);
+            net.arna.jcraft.common.network.c2s.VariantInputPacket.clear(player);
             net.arna.jcraft.common.system.GunAiming.set(player, false);
             net.arna.jcraft.common.network.c2s.PoseTauntPacket.clear(player);
             net.arna.jcraft.common.item.StoneMaskItem.clearForEntity(player.getId());
@@ -61,9 +67,23 @@ public interface JEventsRegistry {
             JServerEvents.saveServerJoins(server);
             JServerEvents.savePastDimensions(server);
             PastDimensions.clearAll();
+            net.arna.jcraft.JCraft.clearServerState();
             net.arna.jcraft.common.tickable.Timestops.clearAll();
             net.arna.jcraft.common.combat.TimeStopKineticPhysicsHandler.clearAll();
             net.arna.jcraft.common.tickable.PeacemakerReload.clearAll();
+            net.arna.jcraft.common.tickable.MoveTickQueue.clearAll();
+            net.arna.jcraft.common.tickable.MagneticFields.clearAll();
+            net.arna.jcraft.common.tickable.Revivables.clearAll();
+            net.arna.jcraft.common.tickable.JEnemies.clearAll();
+            net.arna.jcraft.common.attack.moves.aerosmith.BulletHeatManager.clearAll();
+            net.arna.jcraft.api.misc.ConditionalFlightHandler.clearAll();
+            net.arna.jcraft.api.misc.JBlockBreaker.clearAll();
+            net.arna.jcraft.common.effects.PurpleInfectionEffect.clearAll();
+            net.arna.jcraft.common.network.s2c.TimeAccelStatePacket.clearAll();
+            net.arna.jcraft.common.network.c2s.PlayerInputPacket.clearAll();
+            net.arna.jcraft.common.network.c2s.StandBlockPacket.clearAll();
+            net.arna.jcraft.common.network.c2s.PredictionTriggerPacket.clearAll();
+            net.arna.jcraft.common.network.c2s.VariantInputPacket.clearAll();
             net.arna.jcraft.common.system.GunAiming.clearAll();
             net.arna.jcraft.common.network.c2s.PoseTauntPacket.clearAll();
             net.arna.jcraft.common.item.StoneMaskItem.clearAll();

@@ -31,11 +31,18 @@ public class EnumOption<E extends Enum<?>> extends ConfigOption {
     }
 
     public void setValue(final int ordinal) {
-        setValue(clazz.getEnumConstants()[ordinal]);
+        E[] constants = clazz.getEnumConstants();
+        if (constants == null || constants.length == 0) {
+            return;
+        }
+        int clamped = Math.max(0, Math.min(ordinal, constants.length - 1));
+        setValue(constants[clamped]);
     }
 
     public void setValue(final E value) {
-        this.value = value;
+        if (value != null) {
+            this.value = value;
+        }
     }
 
     @Override
@@ -59,7 +66,7 @@ public class EnumOption<E extends Enum<?>> extends ConfigOption {
         value = Arrays.stream(clazz.getEnumConstants())
                 .filter(e -> e.name().equals(name))
                 .findFirst()
-                .orElseThrow();
+                .orElse(defaultValue);
     }
 
     @Override

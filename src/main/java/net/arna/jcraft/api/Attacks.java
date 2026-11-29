@@ -528,39 +528,24 @@ public interface Attacks {
         if (hitstop <= 0) {
             return;
         }
-        // Never overwrite or disturb an active Time Stop
-        if (Timestops.isInTSRange(victim.position()) || (attacker != null && Timestops.isInTSRange(attacker.position()))) {
+        // Never apply hitstop inside or on top of an active Time Stop.
+        if (JUtils.isAffectedByTimeStop(victim)
+                || Timestops.isInTSRange(victim.position())
+                || (attacker != null && Timestops.isInTSRange(attacker.position()))) {
             return;
         }
 
-        if (attacker instanceof LivingEntity livingAttacker) {
-            JComponentPlatformUtils.getTimeStopData(livingAttacker).ifPresent(data -> {
-                if (data.getTicks() < hitstop) {
-                    data.setTicks(hitstop);
-                }
-            });
-
-            StandEntity<?, ?> attackerStand = JUtils.getStand(livingAttacker);
-            if (attackerStand != null) {
-                JComponentPlatformUtils.getTimeStopData(attackerStand).ifPresent(data -> {
-                    if (data.getTicks() < hitstop) {
-                        data.setTicks(hitstop);
-                    }
-                });
-            }
-        }
-
         JComponentPlatformUtils.getTimeStopData(victim).ifPresent(data -> {
-            if (data.getTicks() < hitstop) {
-                data.setTicks(hitstop);
+            if (data.getHitstopTicks() < hitstop) {
+                data.setHitstopTicks(hitstop);
             }
         });
 
         StandEntity<?, ?> victimStand = JUtils.getStand(victim);
         if (victimStand != null) {
             JComponentPlatformUtils.getTimeStopData(victimStand).ifPresent(data -> {
-                if (data.getTicks() < hitstop) {
-                    data.setTicks(hitstop);
+                if (data.getHitstopTicks() < hitstop) {
+                    data.setHitstopTicks(hitstop);
                 }
             });
         }

@@ -33,6 +33,12 @@ public class TickableHashMap<K, V> {
         return map.get(key);
     }
 
+    public void clear() {
+        queue.clear();
+        map.clear();
+        ticking = false;
+    }
+
     public void tick(Consumer<Iterator<Map.Entry<K, V>>> consumer) {
         if (ticking) {
             JCraft.LOGGER.error("Tried to tick TickableHashMap while already ticking!");

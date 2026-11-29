@@ -69,7 +69,7 @@ public class IntOption extends ConfigOption {
 
     @Override
     public void read(final FriendlyByteBuf buf) {
-        value = buf.readVarInt();
+        setValue(buf.readVarInt());
     }
 
     @Override
@@ -79,7 +79,7 @@ public class IntOption extends ConfigOption {
 
     @Override
     public void read(final JsonElement element) {
-        value = element.getAsInt();
+        setValue(element.getAsInt());
     }
 
     @Override

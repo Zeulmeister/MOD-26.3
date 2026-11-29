@@ -41,10 +41,22 @@ repositories {
     }
 }
 
+sourceSets {
+    diagnostics {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.runtimeClasspath
+    }
+}
+
 loom {
+    mods {
+        jcraft { sourceSet sourceSets.main }
+        jcraft_diagnostics { sourceSet sourceSets.diagnostics }
+    }
     accessWidenerPath = file("src/main/resources/jcraft.classtweaker")
     runs {
         client {
+            source sourceSets.diagnostics
             if (System.getProperty("jcraft.selftest.client") != null) {
                 vmArg "-Djcraft.selftest.client=" + System.getProperty("jcraft.selftest.client")
             }
@@ -53,11 +65,20 @@ loom {
             }
         }
         server {
-            if (System.getProperty("jcraft.selftest.allstands") != null) {
-                vmArg "-Djcraft.selftest.allstands=" + System.getProperty("jcraft.selftest.allstands")
+            source sourceSets.diagnostics
+            ['allstands', 'sptw', 'nonstand'].each { suite ->
+                def flag = "jcraft.selftest.$suite"
+                if (System.getProperty(flag) != null) {
+                    property flag, System.getProperty(flag)
+                }
             }
         }
     }
+}
+
+def slim = providers.gradleProperty('slim').map { it.toBoolean() }.getOrElse(false)
+if (slim) {
+    tasks.named('jar') { archiveClassifier = 'slim' }
 }
 
 dependencies {
@@ -65,7 +86,10 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
     // Self-contained Jar-in-Jar runtime dependencies so a single .jar works out-of-the-box
-    include implementation("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}")
+    def fabricApi = implementation("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}")
+    if (!slim) {
+        include fabricApi
+    }
     include implementation("maven.modrinth:architectury-api:${project.architectury_modrinth}")
     include implementation("mod.azure.azurelib:azurelib-fabric-26.3:${project.azurelib_version}")
     include implementation("maven.modrinth:player-animation-library:${project.player_anim_modrinth}")
@@ -80,6 +104,12 @@ dependencies {
 
     // Compile-only Guava annotation dependency (silences transitive j2objc ReflectionSupport$Level warning; never bundled)
     compileOnly "com.google.j2objc:j2objc-annotations:3.0.0"
+
+    testImplementation platform('org.junit:junit-bom:5.14.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly "maven.modrinth:modmenu:${project.modmenu_modrinth}"
+    testRuntimeOnly sourceSets.diagnostics.output.classesDirs
 
     // Lombok for clean data/builder classes on JDK 25
     compileOnly "org.projectlombok:lombok:${project.lombok_version}"
@@ -118,22 +148,17 @@ tasks.withType(org.gradle.jvm.tasks.Jar).configureEach {
     it.zip64 = true
 }
 
-tasks.register('verifyMod', JavaExec) {
-    group = 'verification'
-    description = 'Runs the JCraft 26.3 asset, metadata, Mixin, Dedicated-Server Isolation, and combat/UI verification suite.'
-    dependsOn testClasses, processResources
-    classpath = sourceSets.test.output + sourceSets.main.output + sourceSets.main.compileClasspath
-    mainClass = 'net.arna.jcraft.JCraft263ValidationTest'
-}
-
-// Wire standard `./gradlew test` and `./gradlew check` directly to verifyMod
 tasks.named('test') {
-    enabled = false
-    dependsOn 'verifyMod'
+    useJUnitPlatform()
+    inputs.dir('src/main/resources')
+    inputs.dir('src/main/java')
+    inputs.files('build.gradle', '.github/workflows/ci.yml', 'ARCHITECTURE.md', 'README.md')
 }
 
-tasks.named('check') {
-    dependsOn 'verifyMod'
+tasks.register('verifyMod') {
+    group = 'verification'
+    description = 'Runs JUnit validation including the ASM dedicated-server isolation gate.'
+    dependsOn 'test'
 }
 
 tasks.register('deployMod') {

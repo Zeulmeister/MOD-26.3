@@ -30,6 +30,10 @@ public final class RemoteControlTogglePacket {
     }
 
     public static void toggleForPlayer(ServerPlayer player) {
+        if (player == null || !player.isAlive() || player.isSpectator()
+                || !JUtils.canAct(player) || JUtils.isAffectedByTimeStop(player)) {
+            return;
+        }
         StandEntity<?, ?> stand = JUtils.getStand(player);
         if (stand != null && stand.isAlive() && stand.remoteControllable()) {
             player.resetFallDistance();

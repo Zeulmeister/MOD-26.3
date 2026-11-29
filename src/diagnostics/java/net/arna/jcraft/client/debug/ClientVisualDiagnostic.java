@@ -1,5 +1,6 @@
 package net.arna.jcraft.client.debug;
 
+import dev.architectury.event.events.client.ClientTickEvent;
 import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.attack.enums.MoveClass;
 import net.arna.jcraft.api.component.living.CommonHamonComponent;
@@ -101,6 +102,12 @@ public final class ClientVisualDiagnostic {
     private static final List<String> expectedScreenshots = new ArrayList<>();
 
     private ClientVisualDiagnostic() {}
+
+    public static void register() {
+        if (ENABLED) {
+            ClientTickEvent.CLIENT_POST.register(ClientVisualDiagnostic::tick);
+        }
+    }
 
     public static void tick(final Minecraft client) {
         if (!ENABLED || finished) {

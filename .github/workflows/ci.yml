@@ -3,9 +3,13 @@ name: Build & Verify JCraft 26.3
 on:
   push:
     branches: [ main ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-verify:
@@ -23,15 +27,66 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build, validate AccessWidener & run verifyMod (Dedicated-Server Isolation Gate)
-        run: ./gradlew clean build --no-daemon --console=plain
+      - name: Build standalone and run JUnit (including dedicated-server isolation)
+        run: |
+          ./gradlew clean build --console=plain
+          mkdir dist
+          cp build/libs/*.jar dist/
 
-      - name: Verify reproducible JAR artifact exists
-        run: ls -lh build/libs/jcraft-fabric-26.3-*.jar
+      - name: Build slim with external Fabric API
+        run: |
+          ./gradlew jar -Pslim=true --console=plain
+          cp build/libs/*-slim.jar dist/
 
-      - name: Upload built mod JAR
+      - name: Check both Fabric distributions
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          jars = sorted(Path("dist").glob("*.jar"))
+          assert len(jars) == 2
+          dependencies = {}
+          for jar in jars:
+              with ZipFile(jar) as archive:
+                  files = set(archive.namelist())
+                  assert not any(p.startswith(("net/arna/jcraft/common/debug/", "net/arna/jcraft/client/debug/")) for p in files)
+                  mod = json.loads(archive.read("fabric.mod.json"))
+                  assert mod["id"] == "jcraft" and "fabric-api" in mod["depends"]
+                  nested = {entry["file"] for entry in mod["jars"]}
+                  assert nested == {p for p in files if p.startswith("META-INF/jars/") and p.endswith(".jar")}
+                  dependencies[jar.name.endswith("-slim.jar")] = nested
+          standalone, slim = dependencies[False], dependencies[True]
+          fabric_api = {p for p in standalone if Path(p).name.startswith("fabric-api-")}
+          assert len(fabric_api) == 1 and slim == standalone - fabric_api
+
+      - name: Upload verified mod JARs
         uses: actions/upload-artifact@v4
         with:
           name: jcraft-fabric-26.3
-          path: build/libs/jcraft-fabric-26.3-*.jar
+          path: dist/*.jar
           if-no-files-found: error
+
+  release:
+    needs: build-and-verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jcraft-fabric-26.3
+          path: dist
+      - name: Publish verified JARs to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.jar --clobber
+          else
+            gh release create "$TAG" dist/*.jar --verify-tag --generate-notes
+          fi

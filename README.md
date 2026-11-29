@@ -70,11 +70,11 @@ Recriação completa e aprimorada do **JCraft (JoJo's Bizarre Adventure)** para 
 
 ---
 
-## Instalação (Arquivo `.jar` Único Pronto para Jogar)
+## Instalação
 
 1. Instale o **Minecraft Java Edition 26.3** com **Fabric Loader `>= 0.18.0`** (Java 25+).
-2. Baixe **`jcraft-fabric-26.3.jar`** — todas as dependências (Fabric API, Architectury, AzureLib, Player Animation Library, Cardinal Components, Cloth Config e TerraBlender) já vão embutidas via Jar-in-Jar.
-3. Coloque `jcraft-fabric-26.3.jar` na pasta `.minecraft/mods/` e inicie o jogo.
+2. Escolha um JAR em [GitHub Releases](https://github.com/Zeulmeister/MOD-26.3/releases). O JAR **standalone** inclui a Fabric API e as demais bibliotecas. O JAR **`-slim.jar`** usa a Fabric API do modpack e inclui as demais bibliotecas. Para o slim, instale a Fabric API compatível com Minecraft 26.3.
+3. Coloque apenas a variante escolhida na pasta `.minecraft/mods/`. Use a mesma versão do JCraft no cliente e no servidor.
 
 ---
 
@@ -83,8 +83,11 @@ Recriação completa e aprimorada do **JCraft (JoJo's Bizarre Adventure)** para 
 Requer **JDK 25+** (testado com OpenJDK 26.0.1 / Temurin 25):
 
 ```powershell
-# Compila, valida AccessWidener/Mixins, roda :verifyMod (4550 asserções) e gera JAR reproduzível
+# Compila, roda o JUnit 5 e o portão ASM de servidor dedicado e gera o standalone em build/libs
 .\gradlew.bat clean build
+
+# Gera o slim em build/libs com a mesma versão
+.\gradlew.bat jar -Pslim=true
 
 # Compila, verifica :verifyMod, copia para a raiz (e instâncias opcionais) e valida SHA-256
 .\gradlew.bat deployMod "-Pjcraft.deploy.targets=C:\caminho\mods\jcraft-fabric-26.3.jar"

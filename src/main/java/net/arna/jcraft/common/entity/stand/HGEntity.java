@@ -307,6 +307,10 @@ public class HGEntity extends StandEntity<HGEntity, HGEntity.State> {
     }
 
     public void togglePilotMode() {
+        LivingEntity u = getUser();
+        if (u != null && (u.isSpectator() || !JUtils.canAct(u) || JUtils.isAffectedByTimeStop(u))) {
+            return;
+        }
         setRemote(!isRemote());
         switchMoveSet(MOVE_SET.getName()); // To switch the ultimate with the proper one.
     }

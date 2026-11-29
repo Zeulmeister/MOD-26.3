@@ -33,12 +33,15 @@ import net.arna.jcraft.common.attack.core.MoveMapImpl;
 import net.arna.jcraft.common.attack.core.itfs.AttackRotationOffsetOverride;
 import net.arna.jcraft.common.entity.damage.JDamageSources;
 import net.arna.jcraft.common.entity.stand.PurpleHazeEntity;
+import net.arna.jcraft.common.gravity.api.GravityChangerAPI;
+import net.arna.jcraft.common.gravity.util.RotationUtil;
 import net.arna.jcraft.common.marker.BlockMarker;
 import net.arna.jcraft.common.marker.BlockMarkerMoves;
 import net.arna.jcraft.common.network.c2s.PlayerInputPacket;
 import net.arna.jcraft.common.tickable.MoveTickQueue;
 import net.arna.jcraft.common.util.*;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -548,6 +551,9 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
     }
 
     public void togglePilotMode() {
+        if (user != null && (user.isSpectator() || !JUtils.canAct(user) || JUtils.isAffectedByTimeStop(user))) {
+            return;
+        }
         setRemote(!isRemote());
     }
 
@@ -622,7 +628,12 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
 
         noPhysics = false;
         needsSync = true;
-        setPos(fPos.x, user.getY() + 0.5, fPos.z);
+        double spawnY = user.getY() + 0.5;
+        if (level().noCollision(this, getDimensions(getPose()).makeBoundingBox(fPos.x, spawnY, fPos.z))) {
+            setPos(fPos.x, spawnY, fPos.z);
+        } else {
+            setPos(user.getX(), user.getY(), user.getZ());
+        }
     }
 
     /**
@@ -768,8 +779,10 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
 
     @Override
     public @NotNull Vec3 getLookAngle() {
-        // Ignore pitch in rotation vectors.
-        return calculateViewVector(0, getYRot());
+        // Ignore pitch in rotation vectors, then transform from entity-local to world space under rotated gravity.
+        final Vec3 vec = calculateViewVector(0, getYRot());
+        final Direction dir = GravityChangerAPI.getGravityDirection(this);
+        return dir == Direction.DOWN ? vec : RotationUtil.vecPlayerToWorld(vec, dir);
     }
 
     @Override
@@ -1255,12 +1268,11 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
 
         final boolean isRemoteAndControllable = isRemote && remoteControllable();
 
-        // Remote mode users cannot move while controlling and are protected from fall/ambient hazards
+        // Remote mode users cannot move while controlling and are protected from fall damage
         if (isRemoteAndControllable) {
             user.resetFallDistance();
             resetFallDistance();
             user.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 5, 9, true, false));
-            user.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 5, 4, true, false));
         }
 
         final boolean applyUserAttackSpeedPenalty = move != null && moveStun > 0 && !blocking && !move.isCharge() && !isRemote;
@@ -1947,10 +1959,6 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
                     overrideStun = false;
                 } else {
                     blocking = false;
-                }
-
-                if (!backstabbed) {
-                    hit = false;
                 }
             } else {
                 setStandGauge(getStandGauge() - damage * 3);

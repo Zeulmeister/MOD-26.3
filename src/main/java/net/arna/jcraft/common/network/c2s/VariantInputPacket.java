@@ -15,12 +15,18 @@ public class VariantInputPacket {
     private static final State DEFAULT = new State(false, false);
 
     public static void handle(FriendlyByteBuf buf, NetworkManager.PacketContext ctx) {
-        ServerPlayer player = (ServerPlayer) ctx.getPlayer();
+        if (!buf.isReadable()) {
+            return;
+        }
         byte b = buf.readByte();
         boolean aerial = (b & 0x01) == 0x01;
         boolean crouch = (b & 0x02) == 0x02;
         State state = new State(aerial, crouch);
-        VARIANT_STATES.put(player, state);
+        ctx.queue(() -> {
+            if (ctx.getPlayer() instanceof ServerPlayer player && !player.isRemoved()) {
+                VARIANT_STATES.put(player, state);
+            }
+        });
     }
 
     public static FriendlyByteBuf write(boolean aerial, boolean crouch) {
@@ -35,6 +41,16 @@ public class VariantInputPacket {
     @NonNull
     public static State getState(ServerPlayer player) {
         return VARIANT_STATES.getOrDefault(player, DEFAULT);
+    }
+
+    public static void clear(final ServerPlayer player) {
+        if (player != null) {
+            VARIANT_STATES.remove(player);
+        }
+    }
+
+    public static void clearAll() {
+        VARIANT_STATES.clear();
     }
 
     public record State(boolean aerial, boolean crouch) {}

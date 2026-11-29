@@ -239,7 +239,7 @@ public final class OriginLoadoutPacket {
                                 currentSlots.put(targetSlot, resolved.id());
                                 standComp.setOriginLoadout(toSanitizedIdMap(currentSlots, freeBinds, maxUltimates));
                             } else {
-                                if (maxUltimates > 0 && OriginSkillCatalog.isUltimateSkill(resolved)
+                                if (maxUltimates >= 0 && OriginSkillCatalog.isUltimateSkill(resolved)
                                         && OriginSkillCatalog.countUltimatesExcluding(currentSlots, targetSlot, freeBinds) >= maxUltimates) {
                                     player.sendOverlayMessage(Component.translatable("jcraft.origin.arsenal.max_ultimates", maxUltimates));
                                     standComp.sync(player);

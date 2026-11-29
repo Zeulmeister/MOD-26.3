@@ -3,6 +3,7 @@ package net.arna.jcraft.common.component.impl.living;
 import lombok.Getter;
 import lombok.NonNull;
 import net.arna.jcraft.JCraft;
+import net.arna.jcraft.api.JRegistries;
 import net.arna.jcraft.api.attack.enums.MoveClass;
 import net.arna.jcraft.api.misc.JByteBufUtils;
 import net.arna.jcraft.api.stand.StandType;
@@ -288,6 +289,9 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
      * Makes a certain entity be considered the component holders stand.
      */
     public void applySyncPacket(final FriendlyByteBuf buf) {
+        type = buf.readBoolean() ? JRegistries.STAND_TYPE_REGISTRY.get(buf.readIdentifier()) : null;
+        skin = buf.readVarInt();
+        tagged = buf.readBoolean();
         Entity entity = buf.readBoolean() ? this.entity.level().getEntity(buf.readVarInt()) : null;
         if (entity == null || entity instanceof StandEntity<?, ?>) {
             stand = (StandEntity<?, ?>) entity;
@@ -320,6 +324,12 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
     }
 
     public void writeSyncPacket(final FriendlyByteBuf buf, final ServerPlayer recipient) {
+        buf.writeBoolean(type != null);
+        if (type != null) {
+            buf.writeIdentifier(type.getId());
+        }
+        buf.writeVarInt(skin);
+        buf.writeBoolean(tagged);
         buf.writeBoolean(stand != null);
         if (stand != null) {
             buf.writeVarInt(stand.getId());

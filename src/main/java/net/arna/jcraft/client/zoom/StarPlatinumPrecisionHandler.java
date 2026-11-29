@@ -23,6 +23,12 @@ public final class StarPlatinumPrecisionHandler {
         return precisionActive;
     }
 
+    public static void reset() {
+        precisionActive = false;
+        zoomProgress = 0.0F;
+        prevZoomProgress = 0.0F;
+    }
+
     public static float getZoomProgress(float partialTicks) {
         return Mth.lerp(partialTicks, prevZoomProgress, zoomProgress);
     }

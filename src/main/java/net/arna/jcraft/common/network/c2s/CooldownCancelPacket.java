@@ -9,15 +9,21 @@ import net.minecraft.server.level.ServerPlayer;
 
 public class CooldownCancelPacket {
     public static void handle(FriendlyByteBuf buf, NetworkManager.PacketContext context) {
-        final ServerPlayer player = (ServerPlayer) context.getPlayer();
+        context.queue(() -> {
+            if (!(context.getPlayer() instanceof ServerPlayer player)
+                    || !player.isAlive()
+                    || player.isSpectator()) {
+                return;
+            }
 
-        if (
-                player.isCreative() ||
-                (JServerConfig.UNIVERSAL_ABILITIES.getValue()
-                        && JServerConfig.SURVIVAL_CDC.getValue()
-                        && !player.hasEffect(JStatusRegistry.DAZED.asHolder()))
-        ) {
-            JComponentPlatformUtils.getCooldowns(player).cooldownCancel();
-        }
+            if (
+                    player.isCreative() ||
+                    (JServerConfig.UNIVERSAL_ABILITIES.getValue()
+                            && JServerConfig.SURVIVAL_CDC.getValue()
+                            && !player.hasEffect(JStatusRegistry.DAZED.asHolder()))
+            ) {
+                JComponentPlatformUtils.getCooldowns(player).cooldownCancel();
+            }
+        });
     }
 }

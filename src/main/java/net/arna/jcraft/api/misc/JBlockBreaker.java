@@ -48,6 +48,11 @@ public class JBlockBreaker {
     private static final Map<Level, Map<BlockPos, BreakState>> breakStates = new WeakHashMap<>();
     private static int tickCounter = 0;
 
+    public static void clearAll() {
+        breakStates.clear();
+        tickCounter = 0;
+    }
+
     @ApiStatus.Internal
     public static void init() {
         TickEvent.SERVER_LEVEL_POST.register(JBlockBreaker::tick);

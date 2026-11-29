@@ -114,14 +114,19 @@ public abstract class SkyRendererMixin {
             return;
         }
 
+        final float weatherVisibility = Mth.clamp(rainAlpha, 0.0f, 1.0f);
+        if (weatherVisibility <= 0.01f) {
+            return;
+        }
+
         final float intensity = manager.getTimeAccelIntensity();
         final float trailPhase = (float) ((Util.getMillis() % 6_000L) / 6_000.0 * Math.PI * 2.0);
 
         poseStack.pushPose();
         poseStack.rotateDegrees(Axis.YP, -90.0f);
 
-        // Solar motion echoes streaking across the accelerating sky
-        final float baseCelestialAlpha = Math.max(rainAlpha, 0.65f);
+        // Solar motion echoes streaking across the accelerating sky (attenuated by rainAlpha = 1 - rainLevel)
+        final float baseCelestialAlpha = weatherVisibility;
         for (int i = 1; i <= 5; i++) {
             final float echoAlpha = baseCelestialAlpha * (0.48f - i * 0.08f) * intensity;
             if (echoAlpha <= 0.02f) {
@@ -145,8 +150,8 @@ public abstract class SkyRendererMixin {
             poseStack.popPose();
         }
 
-        // Star trails arcing across the dome (visible even in daylight during MIH acceleration)
-        final float baseStarGlow = Math.max(starBrightness, 0.82f * intensity);
+        // Star trails arcing across the dome (visible even in daylight during MIH acceleration, obscured in rain)
+        final float baseStarGlow = Math.max(starBrightness, 0.82f * intensity) * weatherVisibility;
         for (int step = 0; step < 12; step++) {
             final float stepAlpha = baseStarGlow * (1.0f - step / 13.0f);
             if (stepAlpha <= 0.03f) {

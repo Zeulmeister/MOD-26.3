@@ -39,4 +39,14 @@ public class PredictionTriggerPacket {
     public static boolean isSubscribed(ServerPlayer player) {
         return subscribers.contains(player);
     }
+
+    public static void clear(final ServerPlayer player) {
+        if (player != null) {
+            subscribers.remove(player);
+        }
+    }
+
+    public static void clearAll() {
+        subscribers.clear();
+    }
 }

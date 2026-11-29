@@ -1,5 +1,6 @@
 package net.arna.jcraft.common.debug;
 
+import dev.architectury.event.events.common.TickEvent;
 import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.attack.MoveMap;
 import net.arna.jcraft.api.attack.enums.MoveClass;
@@ -85,6 +86,12 @@ public final class SptwRuntimeDiagnostic {
     private static int checksPassed = 0;
 
     private SptwRuntimeDiagnostic() {}
+
+    public static void register() {
+        if (ENABLED) {
+            TickEvent.SERVER_POST.register(SptwRuntimeDiagnostic::tick);
+        }
+    }
 
     public static void tick(final MinecraftServer server) {
         if (!ENABLED || finished) {

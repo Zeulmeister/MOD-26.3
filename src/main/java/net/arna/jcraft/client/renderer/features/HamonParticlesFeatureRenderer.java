@@ -64,6 +64,10 @@ public class HamonParticlesFeatureRenderer<S extends HumanoidRenderState, M exte
         );
     }
 
+    public static void clear() {
+        LAST_EMIT_TICK.clear();
+    }
+
     public static void prepareHamonAura() {}
     public static void prepareHamonAura(LivingEntity entity) {}
 }

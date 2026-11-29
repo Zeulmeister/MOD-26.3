@@ -29,6 +29,11 @@ public final class PlayerPoseTauntHandler {
         return poseProgressTicks > 0;
     }
 
+    public static void reset() {
+        poseProgressTicks = 0;
+        wasTaunting = false;
+    }
+
     public static float getProgressRatio() {
         return Math.min(1.0F, poseProgressTicks / (float) REQUIRED_TICKS);
     }

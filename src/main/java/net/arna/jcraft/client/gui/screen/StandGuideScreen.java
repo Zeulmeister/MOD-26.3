@@ -82,6 +82,8 @@ public final class StandGuideScreen extends Screen {
     private int panelH;
     private int bodyTop;
     private int bodyBottom;
+    private Button scrollUpBtn;
+    private Button scrollDownBtn;
 
     private record GuideCard(
             String title,
@@ -177,19 +179,14 @@ public final class StandGuideScreen extends Screen {
         int maxScroll = getMaxScroll();
         this.scrollPixels = Mth.clamp(this.scrollPixels, 0, maxScroll);
 
-        Button upBtn = Button.builder(Component.literal("▲"), b -> {
-            scrollPixels = Math.max(0, scrollPixels - SCROLL_STEP * 3);
-            this.init();
-        }).bounds(this.panelLeft + 8, footerY, 26, 18).build();
-        upBtn.active = scrollPixels > 0;
-        this.addRenderableWidget(upBtn);
+        this.scrollUpBtn = Button.builder(Component.literal("▲"), b -> scrollBy(-SCROLL_STEP * 3))
+                .bounds(this.panelLeft + 8, footerY, 26, 18).build();
+        this.addRenderableWidget(this.scrollUpBtn);
 
-        Button downBtn = Button.builder(Component.literal("▼"), b -> {
-            scrollPixels = Math.min(getMaxScroll(), scrollPixels + SCROLL_STEP * 3);
-            this.init();
-        }).bounds(this.panelLeft + 36, footerY, 26, 18).build();
-        downBtn.active = scrollPixels < maxScroll;
-        this.addRenderableWidget(downBtn);
+        this.scrollDownBtn = Button.builder(Component.literal("▼"), b -> scrollBy(SCROLL_STEP * 3))
+                .bounds(this.panelLeft + 36, footerY, 26, 18).build();
+        this.addRenderableWidget(this.scrollDownBtn);
+        updateScrollButtons();
 
         int btnW = 108;
         int centerStart = this.panelLeft + (this.panelW - (btnW * 2 + 6)) / 2;
@@ -706,6 +703,16 @@ public final class StandGuideScreen extends Screen {
         return super.keyPressed(event);
     }
 
+    private void updateScrollButtons() {
+        int max = getMaxScroll();
+        if (this.scrollUpBtn != null) {
+            this.scrollUpBtn.active = this.scrollPixels > 0;
+        }
+        if (this.scrollDownBtn != null) {
+            this.scrollDownBtn.active = this.scrollPixels < max;
+        }
+    }
+
     private boolean scrollBy(int delta) {
         int max = getMaxScroll();
         if (max <= 0 || delta == 0) {
@@ -714,7 +721,7 @@ public final class StandGuideScreen extends Screen {
         int next = Mth.clamp(scrollPixels + delta, 0, max);
         if (next != scrollPixels) {
             scrollPixels = next;
-            this.init();
+            updateScrollButtons();
             return true;
         }
         return false;

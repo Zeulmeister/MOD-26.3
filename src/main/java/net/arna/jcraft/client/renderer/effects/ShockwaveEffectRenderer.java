@@ -39,6 +39,10 @@ public class ShockwaveEffectRenderer {
         }
     }
 
+    public static void clear() {
+        toRender.clear();
+    }
+
     public static void render(final PoseStack matrices, final Vec3 camPos, final ClientLevel world, final float tickDelta) {
         // Legacy overload preserved; 26.3 rendering submits geometry through SubmitNodeCollector.
     }

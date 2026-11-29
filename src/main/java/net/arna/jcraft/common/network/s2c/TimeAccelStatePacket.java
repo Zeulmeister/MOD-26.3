@@ -85,6 +85,15 @@ public class TimeAccelStatePacket {
         }
     }
 
+    public static void clearAll() {
+        synchronized (lock) {
+            accelerations.clear();
+            startDayTime.clear();
+            lastAppliedDayTime.clear();
+            smoothSyncs.clear();
+        }
+    }
+
     public static void finishAccelerationWithSmoothSync(final int mihEntityId, final Level clientWorld, final long authoritativeServerDayTime) {
         synchronized (lock) {
             accelerations.remove(mihEntityId);

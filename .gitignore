@@ -2,6 +2,7 @@
 .gradle/
 build/
 out/
+/jcraft-fabric-26.3.jar
 
 # Local Minecraft run & log directories
 run/

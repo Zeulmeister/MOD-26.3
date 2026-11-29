@@ -438,6 +438,8 @@ public class JCraftClient {
         ParticleProviderRegistry.register(JParticleTypeRegistry.PURPLE_HAZE_CLOUD, PurpleHazeCloudParticle.Factory::new);
         ParticleProviderRegistry.register(JParticleTypeRegistry.PURPLE_HAZE_PARTICLE, PurpleHazeErraticParticle.Factory::new);
         ParticleProviderRegistry.register(JParticleTypeRegistry.DAMAGE_NUMBER, DamageNumberParticle.Factory::new);
+        net.fabricmc.fabric.api.client.particle.v1.ParticleGroupRegistry.register(
+                DamageNumberParticle.RENDER_TYPE, DamageNumberParticle.Group::new);
         ParticleProviderRegistry.register(JParticleTypeRegistry.HAMON_SPARK, provider -> new HitsparkParticle.Factory(provider, 0.2f, 6));
         ParticleProviderRegistry.register(JParticleTypeRegistry.LEMON, LemonParticle.Factory::new);
         ParticleProviderRegistry.register(JParticleTypeRegistry.METALLICA_MOSH, MoshParticle.Factory::new);

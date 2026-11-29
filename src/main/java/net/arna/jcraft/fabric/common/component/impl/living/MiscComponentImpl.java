@@ -5,12 +5,10 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
-import lombok.NonNull;
 import net.arna.jcraft.common.component.impl.living.CommonMiscComponentImpl;
 import net.arna.jcraft.fabric.common.component.JComponents;
 import net.arna.jcraft.fabric.common.component.living.MiscComponent;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -38,13 +36,11 @@ public class MiscComponentImpl extends CommonMiscComponentImpl implements MiscCo
 
     @Override
     public void writeSyncPacket(RegistryFriendlyByteBuf buf, ServerPlayer recipient) {
-        MiscComponent.super.writeSyncPacket(buf, recipient);
         super.writeSyncPacket(buf, recipient);
     }
 
     @Override
     public void applySyncPacket(RegistryFriendlyByteBuf buf) {
-        MiscComponent.super.applySyncPacket(buf);
         super.applySyncPacket(buf);
     }
 

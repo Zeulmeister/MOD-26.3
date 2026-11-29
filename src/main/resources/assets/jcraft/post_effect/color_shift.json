@@ -19,6 +19,21 @@
             "name": "ShiftIntensity",
             "type": "float",
             "value": 0.58
+          },
+          {
+            "name": "Time",
+            "type": "float",
+            "value": 0.0
+          },
+          {
+            "name": "Radius",
+            "type": "float",
+            "value": 0.0
+          },
+          {
+            "name": "TintColor",
+            "type": "vec3",
+            "value": [1.0, 1.0, 1.0]
           }
         ]
       }
@@ -38,12 +53,7 @@
           {
             "name": "ColorModulate",
             "type": "vec4",
-            "value": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
+            "value": [1.0, 1.0, 1.0, 1.0]
           }
         ]
       }

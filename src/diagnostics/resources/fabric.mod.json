@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "jcraft_diagnostics",
+  "version": "1.0.0",
+  "name": "JCraft Runtime Diagnostics",
+  "entrypoints": {
+    "main": [
+      "net.arna.jcraft.common.debug.SptwRuntimeDiagnostic::register",
+      "net.arna.jcraft.common.debug.NonStandRuntimeDiagnostic::register",
+      "net.arna.jcraft.common.debug.AllStandsRuntimeDiagnostic::register"
+    ],
+    "client": [
+      "net.arna.jcraft.client.debug.ClientVisualDiagnostic::register"
+    ]
+  },
+  "depends": {
+    "jcraft": "*"
+  }
+}

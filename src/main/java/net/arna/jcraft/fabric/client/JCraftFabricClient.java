@@ -24,6 +24,10 @@ public final class JCraftFabricClient implements ClientModInitializer {
         JItemPropertiesRegistry.registerItemProperties();
         JCraftClient.registerKeyBindings(null);
         Minecraft.getInstance().execute(EpitaphOverlay::preload);
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> net.arna.jcraft.client.events.JClientEvents.clientPlayerQuit(client.player));
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register(
+                (client, world) -> net.arna.jcraft.client.events.JClientEvents.onClientLevelUnloadOrChange(world));
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             final Minecraft client = Minecraft.getInstance();
             final net.minecraft.client.multiplayer.ClientLevel world = client.level;

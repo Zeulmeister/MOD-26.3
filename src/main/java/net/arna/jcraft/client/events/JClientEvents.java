@@ -73,6 +73,41 @@ public class JClientEvents {
     public static void afterTranslucent(final PoseStack matrixStack, final Vec3 cameraPos, final LevelRenderer worldRenderer) {
     }
 
+    public static void clearClientWorldState(final @Nullable Minecraft client) {
+        menacingEntryTimes.clear();
+        menacingCheckTimes.clear();
+        comboCounter = 0;
+        framesSinceCounted = 0;
+        comboStarted = false;
+        framesSinceComboStarted = 0;
+        damageScaling = 1f;
+        IPSTriggerFramesLeft = 0;
+
+        JClientUtils.clearTimestops();
+        net.arna.jcraft.client.rendering.handler.ZaWarudoShaderHandler.INSTANCE.reset();
+        net.arna.jcraft.client.rendering.handler.CrimsonShaderHandler.INSTANCE.reset();
+        net.arna.jcraft.client.rendering.handler.ColorShiftShaderHandler.INSTANCE.reset();
+        net.arna.jcraft.client.rendering.skybox.SkyBoxManager.getInstance().reset();
+        net.arna.jcraft.client.gui.hud.JoJoAnimeHudRenderer.setClientSuspendedProjectiles(0);
+        net.arna.jcraft.client.gui.hud.JCraftAbilityHud.clearSessionState();
+        net.arna.jcraft.client.rendering.AuraAfterimageManager.clear();
+        net.arna.jcraft.client.rendering.MihAfterimageTrail.clear();
+        net.arna.jcraft.client.rendering.CombatImpactEffects.clear();
+        net.arna.jcraft.client.combat.CombatInputBuffer.clear();
+        net.arna.jcraft.client.rendering.JoJoOnomatopoeiaRenderer.clear();
+        net.arna.jcraft.client.renderer.effects.TimeErasePredictionEffectRenderer.stopEffect();
+        net.arna.jcraft.client.renderer.effects.ShockwaveEffectRenderer.clear();
+        net.arna.jcraft.client.rendering.DamageIndicatorManager.clear();
+        net.arna.jcraft.client.sound.BoundSoundClient.clearAll(client);
+        net.arna.jcraft.client.tracer.MuzzleTracker.clear();
+        net.arna.jcraft.client.zoom.StarPlatinumPrecisionHandler.reset();
+        net.arna.jcraft.client.taunt.PlayerPoseTauntHandler.reset();
+        net.arna.jcraft.client.renderer.features.HamonParticlesFeatureRenderer.clear();
+        if (client != null) {
+            net.arna.jcraft.client.remote.StandRemoteControlHandler.resetCamera(client);
+        }
+    }
+
     public static void clientPlayerJoin(final LocalPlayer clientPlayerEntity) {
         if (clientPlayerEntity == null) {
             JCraft.LOGGER.fatal("onPlayReady was called with invalid client player!");
@@ -80,14 +115,22 @@ public class JClientEvents {
         }
 
         // Clear any stale Time Stop / shader / kinetic HUD state from a previous world or server session.
-        JClientUtils.clearTimestops();
-        net.arna.jcraft.client.rendering.handler.ZaWarudoShaderHandler.INSTANCE.reset();
-        net.arna.jcraft.client.gui.hud.JoJoAnimeHudRenderer.setClientSuspendedProjectiles(0);
-        net.arna.jcraft.client.rendering.AuraAfterimageManager.clear();
-        net.arna.jcraft.client.rendering.CombatImpactEffects.clear();
+        clearClientWorldState(Minecraft.getInstance());
 
         // Sync initial prediction option
         // net.arna.jcraft.common.network.JNetwork.sendToServer(JPacketRegistry.C2S_PREDICTION_TRIGGER, PredictionTriggerPacket.write(JClientConfig.getInstance().isClientsidePrediction()));
+    }
+
+    public static void clientPlayerQuit(final @Nullable LocalPlayer clientPlayerEntity) {
+        final Minecraft mc = Minecraft.getInstance();
+        clearClientWorldState(mc);
+        if (mc == null || !mc.hasSingleplayerServer()) {
+            net.arna.jcraft.common.network.s2c.TimeAccelStatePacket.clearAll();
+        }
+    }
+
+    public static void onClientLevelUnloadOrChange(final @Nullable ClientLevel level) {
+        clearClientWorldState(Minecraft.getInstance());
     }
 
     public static void renderHud(final GuiGraphicsExtractor ctx, final float tickDelta) {
@@ -221,9 +264,6 @@ public class JClientEvents {
     }
 
     public static void tickClient(final Minecraft client) {
-        if (net.arna.jcraft.client.debug.ClientVisualDiagnostic.ENABLED) {
-            net.arna.jcraft.client.debug.ClientVisualDiagnostic.tick(client);
-        }
         final LocalPlayer player = client.player;
         if (player == null) {
             net.arna.jcraft.client.remote.StandRemoteControlHandler.resetCamera(client);

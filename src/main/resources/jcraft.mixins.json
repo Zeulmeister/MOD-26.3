@@ -44,6 +44,7 @@
     "client.LocalPlayerMixin",
     "client.ParticleAccessor",
     "client.ParticleGroupMixin",
+    "client.PostPassMixin",
     "client.RenderTargetMixin",
     "client.SkyRendererMixin",
     "client.SoundEngineMixin"

@@ -13,6 +13,10 @@ import java.util.WeakHashMap;
 public class DamageIndicatorManager {
     private static final Map<TrainingDummyEntity, Integer> dummyPositionCounter = new WeakHashMap<>();
 
+    public static void clear() {
+        dummyPositionCounter.clear();
+    }
+
     /**
      * Spawns a damage number particle at the entity's location
      */

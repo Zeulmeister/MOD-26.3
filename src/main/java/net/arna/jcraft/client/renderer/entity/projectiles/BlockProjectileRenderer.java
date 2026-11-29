@@ -24,11 +24,15 @@ public class BlockProjectileRenderer extends AbstractEntityRenderer<BlockProject
     public static final String ID = "block";
     private static final RenderType RENDER_TYPE = RenderTypes.eyes(JCraft.id(TEXTURE_STR_TEMPLATE.formatted(ID)));
     private final ItemModelResolver itemModelResolver;
-    private final ItemStackRenderState blockItemState = new ItemStackRenderState();
 
     public BlockProjectileRenderer(final @NonNull EntityRendererProvider.Context context) {
         super(context, () -> new EntityAnimator<>(ID), b -> b.setRenderType(RENDER_TYPE), ID);
         this.itemModelResolver = context.getItemModelResolver();
+    }
+
+    @Override
+    public @NotNull AzEntityRenderState createRenderState() {
+        return new State();
     }
 
     @Override
@@ -39,16 +43,22 @@ public class BlockProjectileRenderer extends AbstractEntityRenderer<BlockProject
     @Override
     public void extractRenderState(@NonNull BlockProjectile entity, @NonNull AzEntityRenderState state, float partialTick) {
         super.extractRenderState(entity, state, partialTick);
-        this.itemModelResolver.updateForLiving(this.blockItemState, entity.getMainHandItem(), ItemDisplayContext.HEAD, entity);
+        if (state instanceof State blockState) {
+            this.itemModelResolver.updateForLiving(blockState.blockItemState, entity.getMainHandItem(), ItemDisplayContext.HEAD, entity);
+        }
     }
 
     @Override
     public void submit(@NonNull AzEntityRenderState state, @NonNull PoseStack poseStack, @NonNull SubmitNodeCollector collector, @NonNull CameraRenderState cameraState) {
         poseStack.pushPose();
-        if (!this.blockItemState.isEmpty()) {
-            this.blockItemState.submit(poseStack, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
+        if (state instanceof State blockState && !blockState.blockItemState.isEmpty()) {
+            blockState.blockItemState.submit(poseStack, collector, state.lightCoords, OverlayTexture.NO_OVERLAY, 0);
         }
         super.submit(state, poseStack, collector, cameraState);
         poseStack.popPose();
+    }
+
+    public static class State extends AzEntityRenderState {
+        public final ItemStackRenderState blockItemState = new ItemStackRenderState();
     }
 }

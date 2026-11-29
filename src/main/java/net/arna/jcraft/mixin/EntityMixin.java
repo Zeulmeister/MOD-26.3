@@ -187,6 +187,17 @@ public abstract class EntityMixin implements EntityAddon {
         }
     }
 
+    @Inject(method = "getLookAngle()Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"), cancellable = true)
+    private void jcraft$rotateLookAngle(CallbackInfoReturnable<Vec3> cir) {
+        if (!this.jcraft$constructed) {
+            return;
+        }
+        Direction dir = GravityChangerAPI.getGravityDirection((Entity) (Object) this);
+        if (dir != Direction.DOWN) {
+            cir.setReturnValue(RotationUtil.vecPlayerToWorld(cir.getReturnValue(), dir));
+        }
+    }
+
     @Inject(method = "getOnPos(F)Lnet/minecraft/core/BlockPos;", at = @At("HEAD"), cancellable = true)
     private void jcraft$rotateOnPos(float yOffset, CallbackInfoReturnable<BlockPos> cir) {
         if (!this.jcraft$constructed) {

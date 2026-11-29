@@ -10,6 +10,14 @@ public interface CommonTimeStopComponent extends JComponent {
     //TODO: specialized sync packet
     void setTicks(final int ticks);
 
+    int getHitstopTicks();
+
+    void setHitstopTicks(final int ticks);
+
+    default boolean isInHitstop() {
+        return getHitstopTicks() > 0;
+    }
+
     /**
      * Client-local tick update used by client-side Time Stop prediction without triggering server sync packets.
      */

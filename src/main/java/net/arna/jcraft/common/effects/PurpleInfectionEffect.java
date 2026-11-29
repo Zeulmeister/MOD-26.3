@@ -28,6 +28,10 @@ public class PurpleInfectionEffect extends MobEffect {
         }
     }
 
+    public static void clearAll() {
+        INFECTORS.clear();
+    }
+
     public PurpleInfectionEffect() {
         super(MobEffectCategory.HARMFUL, 0xA34AB5);
     }

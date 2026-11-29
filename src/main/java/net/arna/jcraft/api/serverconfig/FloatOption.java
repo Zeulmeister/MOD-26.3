@@ -53,6 +53,9 @@ public class FloatOption extends ConfigOption {
     }
 
     public void setValue(float value) {
+        if (!Float.isFinite(value)) {
+            value = defaultValue;
+        }
         if (min != null && value < min) {
             value = min;
         }
@@ -69,7 +72,7 @@ public class FloatOption extends ConfigOption {
 
     @Override
     public void read(final FriendlyByteBuf buf) {
-        value = buf.readFloat();
+        setValue(buf.readFloat());
     }
 
     @Override
@@ -79,7 +82,7 @@ public class FloatOption extends ConfigOption {
 
     @Override
     public void read(final JsonElement element) {
-        value = element.getAsFloat();
+        setValue(element.getAsFloat());
     }
 
     @Override

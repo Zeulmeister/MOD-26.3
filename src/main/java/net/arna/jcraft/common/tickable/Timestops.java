@@ -2,9 +2,9 @@ package net.arna.jcraft.common.tickable;
 
 import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.component.living.CommonStandComponent;
+import net.arna.jcraft.api.stand.ITimeEraseCapable;
 import net.arna.jcraft.api.stand.StandEntity;
 import net.arna.jcraft.common.entity.stand.GEREntity;
-import net.arna.jcraft.common.entity.stand.KingCrimsonEntity;
 import net.arna.jcraft.common.util.DimensionData;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
 import net.minecraft.core.BlockPos;
@@ -74,10 +74,8 @@ public class Timestops {
             }
 
             if (stand != null) {
-                if (stand instanceof final KingCrimsonEntity kingCrimson) {
-                    if (kingCrimson.getTETime() > 0) {
-                        return false;
-                    }
+                if (stand instanceof final ITimeEraseCapable timeErase && timeErase.getTETime() > 0) {
+                    return false;
                 }
                 if (stand instanceof final GEREntity requiem) {
                     if (requiem.getState() == GEREntity.State.COUNTER) {

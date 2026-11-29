@@ -75,11 +75,23 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
         this.random = RandomSource.create();
     }
 
+    public static Vec3 computeRadialVelocityDelta(final Vec3 userPos, final Vec3 entityPos, final boolean attract) {
+        Vec3 dir = attract ? userPos.subtract(entityPos) : entityPos.subtract(userPos);
+        return dir.lengthSqr() > 1.0E-8 ? dir.normalize().scale(0.1) : Vec3.ZERO;
+    }
+
+    public static Vec3 computeRadialParticleVelocity(final Vec3 userPos, final Vec3 particlePos, final boolean attract) {
+        return attract ? userPos.subtract(particlePos) : particlePos.subtract(userPos);
+    }
+
     public void tick() {
         if (time <= 0) {
             return;
         }
         time--;
+        if (type == null || type == ShiftType.NONE) {
+            return;
+        }
 
         final Level world = user.level();
         final Vec3 pos = user.position();
@@ -92,8 +104,8 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
                 double z = pos.z + random.triangle(0, 100);
                 switch (type) {
                     case DIRECTIONAL -> vel = particleDirection;
-                    case RADIAL_ATTRACT -> vel = new Vec3(x, y, z).subtract(pos);
-                    case RADIAL_REPULSE -> vel = pos.subtract(x, y, z);
+                    case RADIAL_ATTRACT -> vel = computeRadialParticleVelocity(pos, new Vec3(x, y, z), true);
+                    case RADIAL_REPULSE -> vel = computeRadialParticleVelocity(pos, new Vec3(x, y, z), false);
                 }
                 world.addParticle(
                         ParticleTypes.REVERSE_PORTAL,
@@ -115,7 +127,7 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
                         entity.resetFallDistance(); // No fall damage
                     }
                 }
-            } else {
+            } else if (type == ShiftType.RADIAL_ATTRACT || type == ShiftType.RADIAL_REPULSE) {
                 if (user.hasEffect(JStatusRegistry.DAZED.asHolder())) {
                     return;
                 }
@@ -135,15 +147,9 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
                         continue;
                     }
 
-                    if (type == ShiftType.RADIAL_ATTRACT) {
-                        entity.setDeltaMovement(
-                                entity.getDeltaMovement().add(entity.position().subtract(pos).normalize().scale(0.1))
-                        );
-                    } else {
-                        entity.setDeltaMovement(
-                                entity.getDeltaMovement().add(pos.subtract(entity.position()).normalize().scale(0.1))
-                        );
-                    }
+                    entity.setDeltaMovement(
+                            entity.getDeltaMovement().add(computeRadialVelocityDelta(pos, entity.position(), type == ShiftType.RADIAL_ATTRACT))
+                    );
 
                     if (entity instanceof ServerPlayer serverPlayerEntity) {
                         serverPlayerEntity.connection.send(new ClientboundSetEntityMotionPacket(serverPlayerEntity));
@@ -195,7 +201,7 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
 
     @Override
     public void swapRadialType() {
-        if (type == ShiftType.DIRECTIONAL) {
+        if (type == ShiftType.DIRECTIONAL || type == ShiftType.NONE || type == null) {
             return;
         }
         if (type == ShiftType.RADIAL_ATTRACT) {
@@ -210,7 +216,8 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
     @Override
     public void stop() {
         time = 0;
-        type = null;
+        type = ShiftType.NONE;
+        shiftedEntities.clear();
         sync(user);
     }
 
@@ -226,7 +233,7 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
     }
 
     private static Vec3 vecFromArray(final int[] arr) {
-        return new Vec3(arr[0], arr[1], arr[2]);
+        return arr.length >= 3 ? new Vec3(arr[0], arr[1], arr[2]) : new Vec3(0, -1, 0);
     }
 
     public void readFromNbt(final CompoundTag tag) {
@@ -237,7 +244,7 @@ public abstract class CommonGravityShiftComponentImpl implements CommonGravitySh
 
     public void writeToNbt(final CompoundTag tag) {
         tag.putInt("Time", time);
-        tag.putInt("Type", type.ordinal());
+        tag.putInt("Type", (type != null ? type : ShiftType.NONE).ordinal());
 
         tag.putIntArray("Direction", new int[]{(int) particleDirection.x, (int) particleDirection.y, (int) particleDirection.z});
         // Directional gravity shift partially breaks if the server resets.

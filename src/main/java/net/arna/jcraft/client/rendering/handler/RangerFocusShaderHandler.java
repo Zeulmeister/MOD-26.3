@@ -10,6 +10,10 @@ public class RangerFocusShaderHandler extends StandShaderHandler {
     public static final RangerFocusShaderHandler INSTANCE = new RangerFocusShaderHandler();
     private float fade = 0f;
 
+    public float getFade() {
+        return fade;
+    }
+
     @Override
     public void tick(Minecraft client) {
         final boolean focusing = client.player != null &&

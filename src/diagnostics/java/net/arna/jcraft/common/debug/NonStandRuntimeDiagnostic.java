@@ -1,5 +1,6 @@
 package net.arna.jcraft.common.debug;
 
+import dev.architectury.event.events.common.TickEvent;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.ChannelFutureListener;
 import net.arna.jcraft.JCraft;
@@ -142,6 +143,12 @@ public final class NonStandRuntimeDiagnostic {
     private static int checksPassed = 0;
 
     private NonStandRuntimeDiagnostic() {}
+
+    public static void register() {
+        if (ENABLED) {
+            TickEvent.SERVER_POST.register(NonStandRuntimeDiagnostic::tick);
+        }
+    }
 
     public static void tick(final MinecraftServer server) {
         if (!ENABLED || finished) {

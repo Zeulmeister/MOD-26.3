@@ -41,6 +41,7 @@ import net.arna.jcraft.common.saveddata.ServerJoinData;
 import net.arna.jcraft.common.spec.AnubisSpec;
 import net.arna.jcraft.common.spec.BrawlerSpec;
 import net.arna.jcraft.common.spec.HamonSpec;
+import net.arna.jcraft.common.spec.RangerSpec;
 import net.arna.jcraft.common.spec.VampireSpec;
 import net.arna.jcraft.common.tickable.JEnemies;
 import net.arna.jcraft.common.tickable.MoveTickQueue;
@@ -129,7 +130,8 @@ public final class JCraft {
     public static final GravityChangerConfig gravityConfig = new GravityChangerConfig(); // Synchronized from JServerConfig.syncGravityConfig()
 
     // List of spec classes that will be initialized to get their movesets.
-    public static final List<Class<?>> SPEC_CLASSES = ImmutableList.of(BrawlerSpec.class, HamonSpec.class, VampireSpec.class, AnubisSpec.class);
+    public static final List<Class<?>> SPEC_CLASSES = ImmutableList.of(
+            BrawlerSpec.class, HamonSpec.class, VampireSpec.class, AnubisSpec.class, RangerSpec.class);
 
     //Obligatory lazy Registry
 
@@ -657,10 +659,10 @@ public final class JCraft {
         final double userWidth = user.getBbWidth();
 
         final IntSet pushed = new IntOpenHashSet();
+        final AABB searchBox = AABB.ofSize(position, 20.0, 20.0, 20.0);
 
-        for (final Entity entity : world.getAllEntities()) {
-            if (entity == user || entity == stand) continue;
-            if (!(entity instanceof final LivingEntity living)) continue;
+        for (final LivingEntity living : world.getEntitiesOfClass(LivingEntity.class, searchBox,
+                entity -> entity != user && entity != stand)) {
 
             LivingEntity target = living;
 
@@ -842,6 +844,27 @@ public final class JCraft {
 //        }
         victim.addEffect(new MobEffectInstance(JStatusRegistry.DAZED.asHolder(), duration, amplifier, false, false, true));
         //JCraft.LOGGER.info("Stunned: " + entity.getEntityName() + " for: " + duration + " with stunType: " + amplifier);
+    }
+
+    public static void clearPlayerState(final @Nullable LivingEntity player) {
+        if (player == null) {
+            return;
+        }
+        burstTimers.removeInt(player);
+        pushblockCooldowns.removeInt(player);
+        dashes.remove(player);
+    }
+
+    public static void clearServerState() {
+        preloadLockTicks = 0;
+        auWorld = null;
+        preloadedChunks.clear();
+        burstTimers.clear();
+        pushblockCooldowns.clear();
+        dashes.clear();
+        entitiesOfInterest.clear();
+        exclusiveStandsData = null;
+        serverJoinData = null;
     }
 
     public static void prefixedLog(boolean isClient, String msg) {

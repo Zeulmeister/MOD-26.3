@@ -21,6 +21,7 @@ public abstract class CommonTimeStopComponentImpl implements CommonTimeStopCompo
 
     private final Entity entity;
     private int ticks;
+    private int hitstopTicks;
     // Launch buildup implementation, because players are special snowflakes and don't build it in timestop like enemies do
     private Vec3 totalVelocity = Vec3.ZERO;
 
@@ -46,6 +47,14 @@ public abstract class CommonTimeStopComponentImpl implements CommonTimeStopCompo
             totalVelocity = Vec3.ZERO;
         }
         this.ticks = Math.max(0, ticks);
+    }
+
+    @Override
+    public void setHitstopTicks(final int ticks) {
+        this.hitstopTicks = Math.max(0, ticks);
+        if (!entity.level().isClientSide()) {
+            sync(entity);
+        }
     }
 
     @Override
@@ -102,7 +111,15 @@ public abstract class CommonTimeStopComponentImpl implements CommonTimeStopCompo
     @Override
     public boolean tick() {
         if (ticks <= 0) {
-            return false;
+            if (hitstopTicks <= 0) {
+                return false;
+            }
+            stopTick(entity);
+            for (final Entity passenger : entity.getPassengers()) {
+                stopTick(passenger);
+            }
+            hitstopTicks--;
+            return true;
         }
 
         // Allow an unfrozen attacker (e.g. SPTW using SP3 Grab during Time Stop) to keep holding/positioning the victim.
@@ -135,9 +152,11 @@ public abstract class CommonTimeStopComponentImpl implements CommonTimeStopCompo
 
     public void readFromNbt(final @NonNull CompoundTag tag) {
         ticks = tag.getIntOr("Ticks", 0);
+        hitstopTicks = tag.getIntOr("HitstopTicks", 0);
     }
 
     public void writeToNbt(final @NonNull CompoundTag tag) {
         tag.putInt("Ticks", ticks);
+        tag.putInt("HitstopTicks", hitstopTicks);
     }
 }

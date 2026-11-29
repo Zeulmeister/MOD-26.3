@@ -95,6 +95,22 @@ public class ConditionalFlightHandler {
         TRACKERS.add(new FlightTracker(shouldCheck, flightCondition));
     }
 
+    public static void clearForPlayer(final @Nullable Player player) {
+        if (player == null) {
+            return;
+        }
+        for (FlightTracker tracker : TRACKERS) {
+            tracker.markInactive(player);
+        }
+    }
+
+    public static void clearAll() {
+        for (FlightTracker tracker : TRACKERS) {
+            tracker.activeServerPlayers.clear();
+            tracker.activeLocalPlayers.clear();
+        }
+    }
+
     private static void onTick(Collection<? extends Player> players) {
         for (Player player : players) {
             boolean foundPositiveTracker = false;
