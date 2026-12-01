@@ -38,6 +38,7 @@ import net.arna.jcraft.common.gravity.util.RotationUtil;
 import net.arna.jcraft.common.marker.BlockMarker;
 import net.arna.jcraft.common.marker.BlockMarkerMoves;
 import net.arna.jcraft.common.network.c2s.PlayerInputPacket;
+import net.arna.jcraft.common.network.s2c.StandPilotSyncPacket;
 import net.arna.jcraft.common.tickable.MoveTickQueue;
 import net.arna.jcraft.common.util.*;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
@@ -154,6 +155,8 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
     // Player Movement Input
     public int lastRemoteInputTime;
     public int lastClientRemoteSyncTick = -100;
+    @Getter @Setter
+    private int pilotTeleportGraceTicks = 0;
     public Vec3 remoteSpeed = Vec3.ZERO;
     @Getter
     private double remoteForwardInput = 0;
@@ -557,6 +560,12 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
         setRemote(!isRemote());
     }
 
+    public void sendPilotSync(final boolean syncRotation) {
+        if (!level().isClientSide() && user instanceof ServerPlayer serverPlayer && isRemoteAndControllable()) {
+            StandPilotSyncPacket.send(serverPlayer, this, syncRotation);
+        }
+    }
+
     protected void tickUniversalRemoteMovement() {
         Vec3 look = Vec3.directionFromRotation(0.0F, getYRot());
         float yawRad = getYRot() * Mth.DEG_TO_RAD;
@@ -633,6 +642,10 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
             setPos(fPos.x, spawnY, fPos.z);
         } else {
             setPos(user.getX(), user.getY(), user.getZ());
+        }
+        if (!level().isClientSide()) {
+            setPilotTeleportGraceTicks(4);
+            sendPilotSync(false);
         }
     }
 
@@ -781,6 +794,15 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
     public @NotNull Vec3 getLookAngle() {
         // Ignore pitch in rotation vectors, then transform from entity-local to world space under rotated gravity.
         final Vec3 vec = calculateViewVector(0, getYRot());
+        final Direction dir = GravityChangerAPI.getGravityDirection(this);
+        return dir == Direction.DOWN ? vec : RotationUtil.vecPlayerToWorld(vec, dir);
+    }
+
+    /**
+     * Full 3D look vector (including pitch) transformed for directional gravity, used for piloted aiming and raycasts.
+     */
+    public @NotNull Vec3 getAimLookAngle() {
+        final Vec3 vec = calculateViewVector(getXRot(), getYRot());
         final Direction dir = GravityChangerAPI.getGravityDirection(this);
         return dir == Direction.DOWN ? vec : RotationUtil.vecPlayerToWorld(vec, dir);
     }
@@ -1191,6 +1213,10 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
             return;
         }
 
+        if (pilotTeleportGraceTicks > 0) {
+            pilotTeleportGraceTicks--;
+        }
+
         // Common code for remote mode
         if (isRemote) {
             if (isPassenger()) {
@@ -1203,10 +1229,13 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
                     Vec3 userPos = user.position();
                     Vec3 dir = position().subtract(userPos).normalize();
                     Vec3 clampedPos = userPos.add(dir.scale(maxRange));
-                    setPosRaw(clampedPos.x, clampedPos.y, clampedPos.z);
+                    setPos(clampedPos.x, clampedPos.y, clampedPos.z);
                     Vec3 vel = getDeltaMovement();
                     if (vel.dot(dir) > 0.0) {
                         setDeltaMovement(vel.subtract(dir.scale(vel.dot(dir))));
+                    }
+                    if (!client) {
+                        sendPilotSync(false);
                     }
                 }
             } else {
@@ -1255,9 +1284,9 @@ public abstract class StandEntity<E extends StandEntity<E, S>, S extends Enum<S>
         }
 
         AbstractMove<?, ? super E> move = this.getCurrentMove();
-        if (defaultToNear() && moveStun <= 0) {
+        if (moveStun <= 0) {
             if (move == null) {
-                if (this.queuedMove == null) {
+                if (defaultToNear() && this.queuedMove == null) {
                     setFree(false);
                 }
             } else if (move.isCounter()) { //noinspection unchecked // not an issue here

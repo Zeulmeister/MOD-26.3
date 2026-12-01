@@ -271,7 +271,8 @@ public class HGEntity extends StandEntity<HGEntity, HGEntity.State> {
 
         if (nets.isEmpty()) return;
 
-        final Vec3 pos = JUtils.raycastAll(shooter, eyePos, eyePos.add(user.getLookAngle().scale(96)), ClipContext.Fluid.NONE,
+        final Vec3 aimDir = isRemote() ? getAimLookAngle() : user.getLookAngle();
+        final Vec3 pos = JUtils.raycastAll(shooter, eyePos, eyePos.add(aimDir.scale(96)), ClipContext.Fluid.NONE,
                 (entity -> !(entity instanceof IOwnable ownable) || ownable.getMaster() != user)).getLocation();
 
         for (HGNetEntity net : nets) {

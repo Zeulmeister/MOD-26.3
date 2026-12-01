@@ -308,6 +308,7 @@ public final class JCraft {
                 JPacketRegistry.S2C_IPS_TRIGGERED, JPacketRegistry.S2C_DAMAGE_NUMBER,
                 JPacketRegistry.S2C_BLOCK_BREAKAGE, JPacketRegistry.S2C_BOUND_SOUND,
                 JPacketRegistry.S2C_COLOR_SHIFT, JPacketRegistry.S2C_KINETIC_TS_COUNT,
+                JPacketRegistry.S2C_STAND_PILOT_SYNC,
                 JPacketRegistry.S2C_SYNC
         )) {
             net.arna.jcraft.common.network.JNetwork.registerS2CPayload(s2cId);

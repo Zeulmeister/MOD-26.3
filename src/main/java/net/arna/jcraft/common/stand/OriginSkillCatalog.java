@@ -1,5 +1,10 @@
 package net.arna.jcraft.common.stand;
 
+import mod.azure.azurelib.animation.dispatch.command.AzCommand;
+import mod.azure.azurelib.animation.dispatch.command.action.AzAction;
+import mod.azure.azurelib.animation.dispatch.command.action.impl.controller.AzControllerPlayAnimationSequenceAction;
+import mod.azure.azurelib.animation.dispatch.command.stage.AzAnimationStage;
+import mod.azure.azurelib.animation.play_behavior.AzPlayBehaviors;
 import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.JRegistries;
 import net.arna.jcraft.api.attack.MoveMap;
@@ -29,6 +34,7 @@ import net.arna.jcraft.common.util.CooldownType;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -37,8 +43,11 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Runtime-discovered catalog of Stand skills compatible with {@link OriginEntity}.
@@ -103,6 +112,72 @@ public final class OriginSkillCatalog {
             String titleKey,
             Map<MoveClass, String> slots
     ) {}
+
+    public record BorrowedAnimSpec(String standPath, String clipName, boolean looping) {
+        public String encode() {
+            return BORROWED_ANIM_PREFIX + standPath + "|" + clipName + "|" + (looping ? "L" : "O");
+        }
+
+        public static @Nullable BorrowedAnimSpec parse(@Nullable String encoded) {
+            if (encoded == null || !encoded.startsWith(BORROWED_ANIM_PREFIX)) {
+                return null;
+            }
+            String body = encoded.substring(BORROWED_ANIM_PREFIX.length());
+            int firstSep = body.indexOf('|');
+            int secondSep = firstSep >= 0 ? body.indexOf('|', firstSep + 1) : -1;
+            if (firstSep <= 0 || secondSep <= firstSep + 1 || secondSep + 1 >= body.length()) {
+                return null;
+            }
+            if (body.indexOf('|', secondSep + 1) >= 0) {
+                return null;
+            }
+            String standPath = body.substring(0, firstSep);
+            String clipName = body.substring(firstSep + 1, secondSep);
+            String mode = body.substring(secondSep + 1);
+            if (!HUMANOID_ANIM_STANDS.contains(standPath) || clipName.isBlank()) {
+                return null;
+            }
+            boolean looping;
+            if ("L".equals(mode)) {
+                looping = true;
+            } else if ("O".equals(mode)) {
+                looping = false;
+            } else {
+                return null;
+            }
+            return new BorrowedAnimSpec(standPath, clipName, looping);
+        }
+    }
+
+    public static final String BORROWED_ANIM_PREFIX = "@borrow:";
+
+    public static final Set<String> HUMANOID_ANIM_STANDS = Set.of(
+            "c_moon",
+            "chariot_requiem",
+            "crazy_diamond",
+            "cream",
+            "d4c",
+            "gold_experience",
+            "gold_experience_requiem",
+            "hierophant_green",
+            "killer_queen",
+            "killer_queen_bites_the_dust",
+            "king_crimson",
+            "made_in_heaven",
+            "magicians_red",
+            "purple_haze",
+            "purple_haze_distortion",
+            "shadow_the_world",
+            "silver_chariot",
+            "star_platinum",
+            "star_platinum_the_world",
+            "the_hand",
+            "the_world",
+            "the_world_over_heaven",
+            "white_snake"
+    );
+
+    private static final Map<Class<?>, Optional<Field>> STATE_ANIMATOR_FIELD_CACHE = new ConcurrentHashMap<>();
 
     private static volatile List<SkillEntry> cachedCatalog = null;
     private static volatile Map<String, SkillEntry> cachedById = null;
@@ -494,6 +569,85 @@ public final class OriginSkillCatalog {
         return SkillCategory.STRIKE;
     }
 
+    public static @Nullable BorrowedAnimSpec extractBorrowedAnim(
+            @Nullable Identifier sourceStandId,
+            @Nullable Enum<?> sourceAnimState,
+            @Nullable AbstractMove<?, ?> move) {
+        if (sourceStandId == null || sourceAnimState == null) {
+            return null;
+        }
+        String standPath = sourceStandId.getPath();
+        if ("origin".equals(standPath) || !HUMANOID_ANIM_STANDS.contains(standPath)) {
+            return null;
+        }
+        if (move instanceof AbstractBarrageAttack<?, ?>) {
+            return null;
+        }
+        AzCommand cmd = readAnimatorCommand(sourceAnimState);
+        if (cmd == null) {
+            return null;
+        }
+        for (AzAction action : cmd.actions()) {
+            if (action instanceof AzControllerPlayAnimationSequenceAction seqAction) {
+                List<AzAnimationStage> stages = seqAction.sequence().stages();
+                if (stages.isEmpty()) {
+                    continue;
+                }
+                AzAnimationStage stage = stages.get(0);
+                String clipName = stage.name();
+                boolean looping = stage.properties() != null
+                        && stage.properties().playBehavior() == AzPlayBehaviors.LOOP;
+                return buildBorrowedAnimSpec(sourceStandId, clipName, looping, move);
+            }
+        }
+        return null;
+    }
+
+    public static @Nullable BorrowedAnimSpec buildBorrowedAnimSpec(
+            @Nullable Identifier sourceStandId,
+            @Nullable String clipName,
+            boolean looping,
+            @Nullable AbstractMove<?, ?> move) {
+        if (sourceStandId == null || clipName == null || clipName.isBlank()) {
+            return null;
+        }
+        String standPath = sourceStandId.getPath();
+        if ("origin".equals(standPath) || !HUMANOID_ANIM_STANDS.contains(standPath)) {
+            return null;
+        }
+        if (move instanceof AbstractBarrageAttack<?, ?>) {
+            return null;
+        }
+        String lower = clipName.toLowerCase(Locale.ROOT);
+        if (lower.equals("idle") || lower.equals("block")
+                || lower.endsWith(".idle") || lower.endsWith(".block")
+                || lower.endsWith("idle")) {
+            return null;
+        }
+        return new BorrowedAnimSpec(standPath, clipName, looping);
+    }
+
+    private static @Nullable AzCommand readAnimatorCommand(Enum<?> state) {
+        Class<?> enumClass = state.getDeclaringClass();
+        Optional<Field> cached = STATE_ANIMATOR_FIELD_CACHE.computeIfAbsent(enumClass, cls -> {
+            for (Field field : cls.getDeclaredFields()) {
+                if (AzCommand.class.isAssignableFrom(field.getType())) {
+                    field.setAccessible(true);
+                    return Optional.of(field);
+                }
+            }
+            return Optional.empty();
+        });
+        if (cached.isEmpty()) {
+            return null;
+        }
+        try {
+            return (AzCommand) cached.get().get(state);
+        } catch (IllegalAccessException e) {
+            return null;
+        }
+    }
+
     public static OriginEntity.State pickAnimState(MoveClass targetSlot, @Nullable AbstractMove<?, ?> move) {
         if (move instanceof AbstractTimeStopMove) {
             return OriginEntity.State.TIME_STOP;
@@ -509,6 +663,9 @@ public final class OriginSkillCatalog {
         }
         if (move instanceof AbstractBarrageAttack) {
             return OriginEntity.State.BARRAGE;
+        }
+        if (targetSlot == MoveClass.BARRAGE) {
+            return OriginEntity.State.SPECIAL1;
         }
         if (move instanceof AbstractUppercutAttack) {
             return OriginEntity.State.UPPERCUT;

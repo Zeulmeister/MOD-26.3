@@ -4,6 +4,34 @@ Todas as principais evoluções e correções implementadas na edição **Superi
 
 ---
 
+## 2026-12-01 — Polimento do Modo Piloto, Animações Emprestadas do Origin, Estúdio 3D, 1ª Pessoa & HUD (`2.0.0+26.3`)
+
+### Modo Piloto (Correções de Desync, Hitbox, Mira 3D & Ultimates)
+- **Reconciliação Servidor → Cliente (`StandPilotSyncPacket`)**: adicionado pacote S2C (`jcraft:stnd_psync`) com janela de tolerância (`pilotTeleportGraceTicks`) em `StandRotationPacket` e `StandEntity` para eliminar dessincronizações após colisões, limite de alcance (`setPos` em vez de `setPosRaw` em `StandEntity.tick()`) e teleportes de habilidades (`TimeSkipMove`, `TimeStrikeAttack`, `AbstractChargeAttack`).
+- **Mira 3D Vertical (`StandEntity.getAimLookAngle`)**: `AbstractSimpleAttack`, `TimeSkipMove`, `InhaleAttack`, `HGEntity` e `RemoteStandInteractPacket` agora usam pitch e yaw completos no Modo Piloto, evitando golpes e interações disparados apenas na horizontal.
+- **Correções de Golpes, Ult e Câmera em Piloto**:
+  - `TimeEraseMove` restaura `noPhysics` e `refreshDimensions()` do usuário ao encerrar o Time Erase.
+  - `AbstractCounterAttack` preserva `isRemote()` ao sair do estado livre e executa `whiff(...)` no Modo Piloto.
+  - `InhaleAttack` passa a usar `getEyePosition()` e `getAimLookAngle()` em vez de `getFreePos()`.
+  - `LocalPlayerMixin` bloqueia o duplo-toque em Espaço durante *Time Stop* em Modo Piloto; `StandRemoteControlHandler` suaviza a interpolação inicial da câmera e `JClientUtils` usa o pitch do Stand remoto.
+
+### Origin — Animações Dinâmicas de Habilidades Emprestadas
+- **Troca Automática por Skill (`OriginSkillCatalog`, `OriginEntity`, `OriginRenderer`)**:
+  - Golpes ativos equipados de qualquer um dos **23 Stands humanoides** compatíveis (`HUMANOID_ANIM_STANDS`) reproduzem o clipe original do Stand de origem via `OriginAnimator` + `AzBakedAnimationCache` (com fallback seguro e pré-visualização no Estúdio).
+  - Preservadas as animações exclusivas do Origin para **`idle`**, **`block`** e **`barrage` (6 braços fantasmas)**.
+  - Durante animações emprestadas, os 6 ossos `barrage_*` são ocultados e os ossos exclusivos do Origin (`wing_*`, `cloak_*`, `void_ring_*`, `crown_halo`, `pauldron_*`, `chest_core`, `back_core`) recebem animação procedural.
+  - Adicionados os ossos localizadores `bipedHandRight` e `bipedHandLeft` em `origin.geo.json`.
+
+### Correções Críticas de Estúdio 3D, 1ª Pessoa, HUD, Áudio & Conquistas
+- **Estúdio 3D sem Crash (`OriginArsenalScreen`, `AbstractEntityRenderer`)**: `ensurePreviewEntity()` atribui ID válido à entidade de prévia (`PREVIEW_ENTITY_ID`) e `HandItemsRenderLayer.itemStackForBone(...)` retorna `null` para `ItemStack.EMPTY`, evitando `IllegalStateException: Tried to access entity ID before ID assignment`.
+- **Visibilidade em 1ª Pessoa na Barrage e Combate (`OriginRenderer`, `OriginGlowLayer`, `OriginEntity`, `MainBarrageAttack`)**: oculta ossos centrais/dorsais obstrutivos e anéis na visão local do dono durante Barrage/combate, desloca os braços da Barrage para as bordas da tela, reduz emissivo/poeira central e move faíscas e partículas `DO` para as laterais sem alterar 3ª pessoa, Modo Piloto ou Estúdio.
+- **HUD de Habilidades (`JCraftAbilityHud`)**: `ResolvedSlot` agora separa `cooldownType` (recarga real via `MoveMap.Entry` e `OriginEntity.resolveBoundCooldownType`) de `keybindType`, corrigindo slots remapeados (como Ultimate em outro slot) e exibindo o **9º slot (`TOSS`)** do Origin em grade `5×2`.
+- **Áudio Direcionado da Barrage (`AbstractBarrageAttack`, `MainBarrageAttack`, `JSpec`)**: removido o corte global de `SoundSource.PLAYERS` e o override duplicado; o cancelamento e o choque de Barrages param apenas os sons vinculados/específicos da própria Barrage, e `JSpec.cancelMove` passa a chamar `setCurrentMove(null)`.
+- **Conquistas de Colecionador**: *Roundabout* (`obtain_all_stands.json`) atualizada para **30/30 Stands** obtíveis (`origin`, `crazy_diamond` e `chariot_requiem` incluídos) e *Legado* (`obtain_all_specs.json`) atualizada para **5/5 Specs** (`ranger` incluído).
+
+### Verificação
+- Suíte automatizada completa executada com JDK 26 (`.\gradlew.bat test build`): **34/34 testes passando** (`C2SPacketTest`: 5, `ComponentSerializationTest`: 4, `JCraft263ValidationTest`: 25, incluindo `verifyDedicatedServerIsolation`).
+
 ## 2026-11-29 — Socos e barragem de mineração em área (Fabric 26.3)
 
 - Os socos de todos os Stands que usam a quebra comum aplicam a força do golpe ao bloco na mira e a até três vizinhos visíveis. Eles formam um quadrado 2×2 na face atingida. O canto mais próximo da mira define quais vizinhos entram na área. Cada bloco recebe dano conforme sua dureza.

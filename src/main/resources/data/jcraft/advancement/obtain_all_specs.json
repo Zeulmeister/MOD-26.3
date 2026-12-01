@@ -24,6 +24,12 @@
         "spec": "jcraft:vampire"
       },
       "trigger": "jcraft:obtained_spec"
+    },
+    "has_ranger": {
+      "conditions": {
+        "spec": "jcraft:ranger"
+      },
+      "trigger": "jcraft:obtained_spec"
     }
   },
   "display": {
@@ -53,6 +59,9 @@
     ],
     [
       "has_hamon"
+    ],
+    [
+      "has_ranger"
     ]
   ],
   "rewards": {

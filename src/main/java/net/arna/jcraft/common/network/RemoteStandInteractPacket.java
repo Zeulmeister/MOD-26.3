@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -34,7 +35,7 @@ public class RemoteStandInteractPacket {
             BlockHitResult hitResult = world.clip(
                     new ClipContext(
                             eyePos,
-                            eyePos.add(serverPlayer.getLookAngle().scale(5.0)),
+                            eyePos.add(stand.getAimLookAngle().scale(5.0)),
                             ClipContext.Block.OUTLINE,
                             ClipContext.Fluid.NONE,
                             stand
@@ -49,7 +50,11 @@ public class RemoteStandInteractPacket {
                 return;
             }
 
-            world.getBlockState(hitPos).useWithoutItem(world, serverPlayer, hitResult);
+            InteractionResult res = world.getBlockState(hitPos).useWithoutItem(world, serverPlayer, hitResult);
+            if (res.consumesAction()) {
+                stand.wantToBlock = false;
+                stand.blocking = false;
+            }
         });
     }
 }

@@ -101,12 +101,13 @@ public abstract class AbstractEntityRenderer<T extends Entity> extends AzEntityR
         }
 
         @Override
-        public ItemStack itemStackForBone(final AzBone bone, final T animatable) {
-            return switch (bone.getName()) {
+        public @Nullable ItemStack itemStackForBone(final AzBone bone, final T animatable) {
+            final ItemStack stack = switch (bone.getName()) {
                 case LEFT_HAND -> animatable.isLeftHanded() ? mainHandItem : offHandItem;
                 case RIGHT_HAND -> animatable.isLeftHanded() ? offHandItem : mainHandItem;
                 default -> null;
             };
+            return (stack == null || stack.isEmpty()) ? null : stack;
         }
 
         @Override

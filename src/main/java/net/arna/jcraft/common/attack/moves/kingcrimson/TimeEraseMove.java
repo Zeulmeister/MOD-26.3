@@ -173,6 +173,8 @@ public final class TimeEraseMove<A extends StandEntity<? extends A, ?>> extends 
             user.noPhysics = true;
 
             if (teTime <= 0) {
+                user.noPhysics = user.isSpectator();
+                user.refreshDimensions();
                 // Play exit noise
                 if (user instanceof ServerPlayer player) {
                     player.connection.send(new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(JSoundRegistry.TIME_ERASE_EXIT.get()),
@@ -210,6 +212,8 @@ public final class TimeEraseMove<A extends StandEntity<? extends A, ?>> extends 
         cooldowns.setCooldown(CooldownType.STAND_ULTIMATE, cooldowns.getCooldown(CooldownType.STAND_ULTIMATE) - te.getTETime() * 2);
 
         te.setTETime(0);
+        user.noPhysics = user.isSpectator();
+        user.refreshDimensions();
         Mob doppelganger = this.doppelganger == null ? null : this.doppelganger.get();
         if (doppelganger != null) {
             doppelganger.discard();

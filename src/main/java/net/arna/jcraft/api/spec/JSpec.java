@@ -370,7 +370,7 @@ public abstract class JSpec<A extends JSpec<A, S>, S extends Enum<S> & SpecAnima
                 curMove.onCancel(getThis());
             }
         }
-        curMove = null;
+        setCurrentMove(null);
         queuedMove = null;
         armorPoints = 0;
         moveStun = 0;

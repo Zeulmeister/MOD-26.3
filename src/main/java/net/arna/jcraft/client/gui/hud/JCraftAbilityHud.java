@@ -67,6 +67,8 @@ public class JCraftAbilityHud {
             new AbilitySlot(CooldownType.STAND_ULTIMATE, MoveClass.ULTIMATE, "ult")
     );
 
+    private static final AbilitySlot TOSS_SLOT = new AbilitySlot(CooldownType.STAND_TOSS, MoveClass.TOSS, "utility");
+
     private static final List<AbilitySlot> SPEC_SLOTS = List.of(
             new AbilitySlot(CooldownType.HEAVY, null, "heavy"),
             new AbilitySlot(CooldownType.BARRAGE, null, "barrage"),
@@ -90,6 +92,7 @@ public class JCraftAbilityHud {
 
     private record ResolvedSlot(
             CooldownType cooldownType,
+            CooldownType keybindType,
             Identifier iconOwner,
             String iconName,
             boolean activeNow,
@@ -168,7 +171,7 @@ public class JCraftAbilityHud {
             if (stand instanceof MandomEntity && spec != null) {
                 final Identifier specId = spec.getType().getId();
                 for (AbilitySlot s : SPEC_SLOTS) {
-                    slots.add(new ResolvedSlot(s.cooldownType(), specId, s.iconName(), false, false, false));
+                    slots.add(new ResolvedSlot(s.cooldownType(), s.cooldownType(), specId, s.iconName(), false, false, false));
                 }
                 slots.add(resolveStandSlot(stand, new AbilitySlot(CooldownType.UTILITY, MoveClass.UTILITY, "utility"),
                         standId, activeStandState, crouching, airborne));
@@ -183,9 +186,13 @@ public class JCraftAbilityHud {
                     }
                     slots.add(resolveStandSlot(stand, s, standId, activeStandState, crouching, airborne));
                 }
+                if (stand instanceof net.arna.jcraft.common.entity.stand.OriginEntity
+                        && (!hasMoveMapEntries || !stand.getMoveMap().getEntries(MoveClass.TOSS).isEmpty())) {
+                    slots.add(resolveStandSlot(stand, TOSS_SLOT, standId, activeStandState, crouching, airborne));
+                }
                 if (slots.isEmpty()) {
                     for (AbilitySlot s : STAND_SLOTS) {
-                        slots.add(new ResolvedSlot(s.cooldownType(), standId, s.iconName(), false, false, false));
+                        slots.add(new ResolvedSlot(s.cooldownType(), s.cooldownType(), standId, s.iconName(), false, false, false));
                     }
                 }
             }
@@ -201,7 +208,7 @@ public class JCraftAbilityHud {
             if (cfg.getUiDuration() == JClientConfig.UIDuration.ALWAYS || anySpecCooldown) {
                 final Identifier specId = spec.getType().getId();
                 for (AbilitySlot s : SPEC_SLOTS) {
-                    slots.add(new ResolvedSlot(s.cooldownType(), specId, s.iconName(), false, false, false));
+                    slots.add(new ResolvedSlot(s.cooldownType(), s.cooldownType(), specId, s.iconName(), false, false, false));
                 }
             }
         }
@@ -211,7 +218,7 @@ public class JCraftAbilityHud {
         if (JServerConfig.UNIVERSAL_ABILITIES.getValue()) {
             for (AbilitySlot u : UNIVERSAL_SLOTS) {
                 if (cooldowns.getCooldown(u.cooldownType()) > 0) {
-                    activeUniversalCooldowns.add(new ResolvedSlot(u.cooldownType(), UNIVERSAL_ID, u.iconName(), false, false, false));
+                    activeUniversalCooldowns.add(new ResolvedSlot(u.cooldownType(), u.cooldownType(), UNIVERSAL_ID, u.iconName(), false, false, false));
                 }
             }
         }
@@ -226,7 +233,9 @@ public class JCraftAbilityHud {
         final JClientConfig.UIPos uiPos = cfg.getUiPosition();
         final boolean horizontalStrip = uiPos == JClientConfig.UIPos.MIDDLE;
 
-        final int cols = horizontalStrip ? Math.max(1, slots.size()) : Math.min(4, Math.max(1, slots.size()));
+        final int cols = horizontalStrip
+                ? Math.max(1, slots.size())
+                : (slots.size() > 8 ? 5 : Math.min(4, Math.max(1, slots.size())));
         final int rows = slots.isEmpty() ? 0 : (int) Math.ceil(slots.size() / (double) cols);
         final int gridW = cols * TILE_SIZE + Math.max(0, cols - 1) * TILE_GAP;
         final int gridH = rows * TILE_SIZE + Math.max(0, rows - 1) * TILE_GAP;
@@ -311,8 +320,12 @@ public class JCraftAbilityHud {
         boolean activeNow = false;
         boolean hasCrouch = false;
         boolean hasAerial = false;
+        CooldownType effectiveCooldown = slot.cooldownType();
         if (slot.moveClass() != null) {
             for (MoveMap.Entry<?, ?> entry : stand.getMoveMap().getEntries(slot.moveClass())) {
+                if (entry.getCooldownType() != null) {
+                    effectiveCooldown = entry.getCooldownType();
+                }
                 if (matchesActiveState(entry, activeState)) {
                     activeNow = true;
                 }
@@ -331,9 +344,15 @@ public class JCraftAbilityHud {
             if (eq != null) {
                 iconOwner = eq.standId();
                 iconName = eq.getIconName();
+                CooldownType boundCd = net.arna.jcraft.common.entity.stand.OriginEntity.resolveBoundCooldownType(
+                        slot.moveClass(), eq.sourceSlot(), eq.sourceEntry().getCooldownType());
+                if (boundCd != null) {
+                    effectiveCooldown = boundCd;
+                }
             }
         }
         return new ResolvedSlot(
+                effectiveCooldown,
                 slot.cooldownType(),
                 iconOwner,
                 iconName,
@@ -355,18 +374,19 @@ public class JCraftAbilityHud {
             final long nowMs
     ) {
         final CooldownType type = slot.cooldownType();
+        final CooldownType keyType = slot.keybindType();
         final int remainingTicks = cooldowns.getCooldown(type);
         final int initialDuration = cooldowns.getInitialDuration(type);
         final boolean coolingDown = remainingTicks > 0 && initialDuration > 0;
         final double progress = coolingDown ? Mth.clamp(remainingTicks / (double) initialDuration, 0.0, 1.0) : 0.0;
 
-        final boolean wasCooling = WAS_COOLING_DOWN.getOrDefault(type, false);
+        final boolean wasCooling = WAS_COOLING_DOWN.getOrDefault(keyType, false);
         if (wasCooling && !coolingDown) {
-            READY_PULSE_UNTIL_MS.put(type, nowMs + READY_PULSE_DURATION_MS);
+            READY_PULSE_UNTIL_MS.put(keyType, nowMs + READY_PULSE_DURATION_MS);
         }
-        WAS_COOLING_DOWN.put(type, coolingDown);
+        WAS_COOLING_DOWN.put(keyType, coolingDown);
 
-        final long pulseUntil = READY_PULSE_UNTIL_MS.getOrDefault(type, 0L);
+        final long pulseUntil = READY_PULSE_UNTIL_MS.getOrDefault(keyType, 0L);
         final float pulse = pulseUntil > nowMs
                 ? Mth.clamp((pulseUntil - nowMs) / (float) READY_PULSE_DURATION_MS, 0.0f, 1.0f)
                 : 0.0f;
@@ -410,7 +430,7 @@ public class JCraftAbilityHud {
         }
 
         // 4. Compact keybind badge at top-left (scaled cleanly so it never crowds the logo)
-        final String keyLabel = cooldownTypeToKeybind(type, true);
+        final String keyLabel = cooldownTypeToKeybind(keyType, true);
         if (!keyLabel.isEmpty() && !"-".equals(keyLabel)) {
             final float keyScale = tileSize >= 20 ? 0.62f : 0.55f;
             final int badgeW = Mth.ceil(font.width(keyLabel) * keyScale) + 2;

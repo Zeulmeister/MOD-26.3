@@ -162,6 +162,24 @@
         "stand": "jcraft:white_snake"
       },
       "trigger": "jcraft:obtained_stand"
+    },
+    "has_chariot_requiem": {
+      "conditions": {
+        "stand": "jcraft:chariot_requiem"
+      },
+      "trigger": "jcraft:obtained_stand"
+    },
+    "has_crazy_diamond": {
+      "conditions": {
+        "stand": "jcraft:crazy_diamond"
+      },
+      "trigger": "jcraft:obtained_stand"
+    },
+    "has_origin": {
+      "conditions": {
+        "stand": "jcraft:origin"
+      },
+      "trigger": "jcraft:obtained_stand"
     }
   },
   "display": {
@@ -260,6 +278,15 @@
     ],
     [
       "has_aerosmith"
+    ],
+    [
+      "has_chariot_requiem"
+    ],
+    [
+      "has_crazy_diamond"
+    ],
+    [
+      "has_origin"
     ]
   ],
   "rewards": {

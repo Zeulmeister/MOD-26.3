@@ -12,6 +12,7 @@ import net.arna.jcraft.api.attack.enums.MobilityType;
 import net.arna.jcraft.api.attack.MoveType;
 import net.arna.jcraft.api.attack.moves.AbstractMove;
 import net.arna.jcraft.api.component.living.CommonCooldownsComponent;
+import net.arna.jcraft.api.stand.StandEntity;
 import net.arna.jcraft.common.network.s2c.ServerChannelFeedbackPacket;
 import net.arna.jcraft.common.tickable.Timestops;
 import net.arna.jcraft.common.util.CooldownType;
@@ -150,7 +151,9 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
             range /= 3;
         }
 
-        final Vec3 rotVec = actor.getLookAngle();
+        final Vec3 rotVec = (attacker.isRemote() && actor instanceof StandEntity<?, ?> stand)
+                ? stand.getAimLookAngle()
+                : actor.getLookAngle();
         final Vec3 eyePos = actor.getEyePosition();
         HitResult hitResult = attacker.getEntityWorld().clip(
                 new ClipContext(
@@ -189,6 +192,10 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
         final Vec3 fromPos = actor.position();
         actor.resetFallDistance();
         actor.teleportTo(tpPos.x, tpPos.y, tpPos.z);
+        if (actor instanceof StandEntity<?, ?> stand && stand.isRemoteAndControllable()) {
+            stand.setPilotTeleportGraceTicks(4);
+            stand.sendPilotSync(false);
+        }
         JVisualFeedback.sendWarpAfterimage(actor, fromPos, tpPos);
 
         for (SoundEvent sound : sounds) {

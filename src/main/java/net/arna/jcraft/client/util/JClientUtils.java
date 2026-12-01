@@ -181,7 +181,8 @@ public class JClientUtils {
                 final var base = model.getBoneOrNull("base");
                 if (base != null) {
                     //model.prevBasePitch = base.getRotX();
-                    float torsoPitch = (user.getXRot() * 0.9f) * Mth.DEG_TO_RAD;
+                    float lookPitch = entity.isRemote() ? entity.getXRot() : user.getXRot();
+                    float torsoPitch = (lookPitch * 0.9f) * Mth.DEG_TO_RAD;
                     base.setRotX(base.getRotX() - torsoPitch);
                 }
             }

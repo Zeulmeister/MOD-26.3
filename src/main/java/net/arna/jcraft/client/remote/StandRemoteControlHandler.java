@@ -11,6 +11,8 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -49,6 +51,12 @@ public final class StandRemoteControlHandler {
                         client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
                     }
                 }
+                stand.yRotO = stand.getYRot();
+                stand.xRotO = stand.getXRot();
+                stand.yHeadRot = stand.getYRot();
+                stand.yHeadRotO = stand.getYRot();
+                stand.yBodyRot = stand.getYRot();
+                stand.yBodyRotO = stand.getYRot();
                 client.setCameraEntity(stand);
                 controlledStand = stand;
                 lastPlayerHealth = player.getHealth();
@@ -67,8 +75,6 @@ public final class StandRemoteControlHandler {
                 controlledStand.yBodyRotO = controlledStand.yBodyRot;
                 controlledStand.yHeadRot = controlledStand.getYRot();
                 controlledStand.yBodyRot = controlledStand.getYRot();
-                controlledStand.xRotO = controlledStand.getXRot();
-                controlledStand.yRotO = controlledStand.getYRot();
 
                 StandRotationPacket.send(
                         controlledStand.getX(),
@@ -97,6 +103,35 @@ public final class StandRemoteControlHandler {
             }
             bodyDangerTicks = 0;
             lastPlayerHealth = player.getHealth();
+        }
+    }
+
+    public static void applyServerReconciliation(Minecraft client, int entityId, double x, double y, double z,
+                                                 boolean syncRot, float yRot, float xRot) {
+        if (client.level == null || client.player == null) {
+            return;
+        }
+        Entity entity = client.level.getEntity(entityId);
+        if (!(entity instanceof StandEntity<?, ?> stand)
+                || stand.getUser() != client.player
+                || !stand.isRemoteAndControllable()) {
+            return;
+        }
+        stand.setPos(x, y, z);
+        stand.xo = x;
+        stand.yo = y;
+        stand.zo = z;
+        stand.remoteSpeed = Vec3.ZERO;
+        stand.setDeltaMovement(Vec3.ZERO);
+        if (syncRot) {
+            stand.setYRot(yRot);
+            stand.setXRot(xRot);
+            stand.yRotO = yRot;
+            stand.xRotO = xRot;
+            stand.yHeadRot = yRot;
+            stand.yHeadRotO = yRot;
+            stand.yBodyRot = yRot;
+            stand.yBodyRotO = yRot;
         }
     }
 

@@ -21,7 +21,7 @@ public abstract class AbstractCounterAttack<T extends AbstractCounterAttack<T, A
 
     @Override
     public @NonNull Set<LivingEntity> perform(final A attacker, final LivingEntity user) {
-        if (attacker instanceof StandEntity<?, ?> stand && stand.isFree()) {
+        if (attacker instanceof StandEntity<?, ?> stand && stand.isFree() && !stand.isRemote()) {
             stand.setFree(false);
         }
         return Set.of();

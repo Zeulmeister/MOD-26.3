@@ -142,6 +142,8 @@ public class JCraftClient {
         });
         net.arna.jcraft.api.misc.BoundSoundPlayer.setClientPlayHandler(
                 buf -> BoundSoundClient.onBoundSoundPacket(Minecraft.getInstance(), buf));
+        net.arna.jcraft.common.entity.stand.OriginEntity.setLocalFirstPersonPredicate(
+                net.arna.jcraft.client.renderer.entity.stands.OriginRenderer::isLocalFirstPerson);
         net.arna.jcraft.common.item.Peacemaker.setClientKeySuppliers(
                 () -> Minecraft.getInstance().options.keyAttack.getTranslatedKeyMessage().getString(),
                 () -> Minecraft.getInstance().options.keyUse.getTranslatedKeyMessage().getString(),

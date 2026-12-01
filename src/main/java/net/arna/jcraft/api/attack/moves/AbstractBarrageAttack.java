@@ -64,8 +64,27 @@ public abstract class AbstractBarrageAttack<T extends AbstractBarrageAttack<T, A
         super.onUserMoveInput(attacker, type, pressed, moveInitiated);
         if (type.getMoveClass() == this.getMoveClass() && !pressed) {
             attacker.cancelMove();
-            if (attacker.getUser() instanceof ServerPlayer serverPlayer) {
-                serverPlayer.connection.send(new ClientboundStopSoundPacket(null, SoundSource.PLAYERS));
+            stopUnboundBarrageSounds(attacker);
+        }
+    }
+
+    private void stopUnboundBarrageSounds(final A attacker) {
+        if (!(attacker.getUser() instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+        sendStopUnboundSoundsTo(serverPlayer, attacker.getBaseEntity().getSoundSource());
+    }
+
+    private void sendStopUnboundSoundsTo(final ServerPlayer serverPlayer, final SoundSource source) {
+        for (final var action : getActions()) {
+            if (action instanceof net.arna.jcraft.common.attack.actions.PlaySoundAction soundAction
+                    && action.getRunMoment() == net.arna.jcraft.api.attack.core.RunMoment.AT_INIT
+                    && !soundAction.isBind()
+                    && !soundAction.isLinger()) {
+                final var sound = soundAction.getSound().get();
+                if (sound != null) {
+                    serverPlayer.connection.send(new ClientboundStopSoundPacket(sound.location(), source));
+                }
             }
         }
     }
@@ -140,17 +159,14 @@ public abstract class AbstractBarrageAttack<T extends AbstractBarrageAttack<T, A
             onClash(attacker.getUserOrThrow());
             onClash(target);
 
-            // Override stun with high priority 0.5s stun, also stops all current sounds for cleaner audio cue
-            if (target instanceof ServerPlayer serverPlayer) {
-                serverPlayer.connection.send(new ClientboundStopSoundPacket(null, SoundSource.PLAYERS));
-            }
-            if (attacker.getUserOrThrow() instanceof ServerPlayer serverPlayer) {
-                serverPlayer.connection.send(new ClientboundStopSoundPacket(null, SoundSource.PLAYERS));
-            }
-
-            // Cancels both barrages
+            // Cancels both barrages and their bound/barrage-specific sounds without cutting unrelated player audio
+            final var targetMove = targetStand.getCurrentMove();
             stand.cancelMove();
             targetStand.cancelMove();
+            stopUnboundBarrageSounds(attacker);
+            if (targetMove instanceof AbstractBarrageAttack<?, ?> targetBarrage && target instanceof ServerPlayer serverPlayer) {
+                targetBarrage.sendStopUnboundSoundsTo(serverPlayer, targetStand.getSoundSource());
+            }
             final Vec3 midPos = attacker.getBaseEntity().position().scale(.5)
                     .add(targetStand.position().scale(.5));
             attacker.getEntityWorld().playSound(null, midPos.x, midPos.y, midPos.z, JSoundRegistry.IMPACT_1.get(), SoundSource.NEUTRAL, 1, 0.5f);

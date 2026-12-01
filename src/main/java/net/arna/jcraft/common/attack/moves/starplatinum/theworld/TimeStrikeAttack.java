@@ -6,6 +6,7 @@ import lombok.NonNull;
 import net.arna.jcraft.api.attack.IAttacker;
 import net.arna.jcraft.api.attack.MoveType;
 import net.arna.jcraft.api.attack.moves.AbstractSimpleAttack;
+import net.arna.jcraft.api.stand.StandEntity;
 import net.arna.jcraft.common.attack.moves.shared.TimeSkipMove;
 import net.arna.jcraft.api.registry.JSoundRegistry;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
@@ -49,6 +50,10 @@ public class TimeStrikeAttack<A extends IAttacker<? extends A, ?>> extends Abstr
             TimeSkipMove.doTimeSkip(attacker, user, 2.5, List.of(JSoundRegistry.STAR_PLATINUM_TIMESKIP.get()));
             if (turnAround) {
                 actor.lookAt(EntityAnchorArgument.Anchor.EYES, prevPos);
+            }
+            if (actor instanceof StandEntity<?, ?> stand && stand.isRemoteAndControllable()) {
+                stand.setPilotTeleportGraceTicks(4);
+                stand.sendPilotSync(true);
             }
         }
     }

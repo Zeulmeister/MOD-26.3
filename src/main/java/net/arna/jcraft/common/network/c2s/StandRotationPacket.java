@@ -82,6 +82,28 @@ public final class StandRotationPacket {
                     return;
                 }
 
+                if (stand.getPilotTeleportGraceTicks() > 0) {
+                    if (stand.position().distanceToSqr(targetPos) > MAX_STEP_PER_PACKET * MAX_STEP_PER_PACKET) {
+                        stand.setYRot(safeYRot);
+                        stand.setXRot(safeXRot);
+                        stand.setYHeadRot(safeYRot);
+                        stand.yBodyRot = safeYRot;
+                        stand.xRotO = safeXRot;
+                        stand.yRotO = safeYRot;
+
+                        player.setYRot(safeYRot);
+                        player.setXRot(safeXRot);
+                        player.setYHeadRot(safeYRot);
+                        player.yBodyRot = safeYRot;
+                        player.xRotO = safeXRot;
+                        player.yRotO = safeYRot;
+
+                        stand.sendPilotSync(false);
+                        return;
+                    }
+                    stand.setPilotTeleportGraceTicks(0);
+                }
+
                 Vec3 prevPos = stand.position();
                 boolean wasClear = level.noCollision(stand, stand.getBoundingBox().deflate(1.0E-3));
                 Vec3 step = clampStep(prevPos, targetPos, MAX_STEP_PER_PACKET);
@@ -92,8 +114,10 @@ public final class StandRotationPacket {
                 stand.move(MoverType.SELF, step);
                 stand.setDeltaMovement(Vec3.ZERO);
 
+                boolean rolledBack = false;
                 if (wasClear && !level.noCollision(stand, stand.getBoundingBox().deflate(1.0E-3))) {
                     stand.setPos(prevPos.x, prevPos.y, prevPos.z);
+                    rolledBack = true;
                 }
 
                 if (userPos.distanceToSqr(stand.position()) > maxRange * maxRange) {
@@ -104,7 +128,13 @@ public final class StandRotationPacket {
                         stand.setPos(clamped.x, clamped.y, clamped.z);
                     } else {
                         stand.setPos(prevPos.x, prevPos.y, prevPos.z);
+                        rolledBack = true;
                     }
+                }
+
+                if ((rolledBack && prevPos.distanceToSqr(targetPos) > 0.09)
+                        || stand.position().distanceToSqr(targetPos) > 0.36) {
+                    stand.sendPilotSync(false);
                 }
 
                 stand.setYRot(safeYRot);

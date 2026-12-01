@@ -7,7 +7,6 @@ import lombok.Getter;
 import lombok.NonNull;
 import net.arna.jcraft.api.attack.IAttacker;
 import net.arna.jcraft.api.attack.MoveType;
-import net.arna.jcraft.api.attack.enums.MoveInputType;
 import net.arna.jcraft.api.attack.moves.AbstractBarrageAttack;
 import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.gravity.api.GravityChangerAPI;
@@ -66,18 +65,6 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
     }
 
     @Override
-    public void onUserMoveInput(final A attacker, final MoveInputType type, final boolean pressed, final boolean moveInitiated) {
-        super.onUserMoveInput(attacker, type, pressed, moveInitiated);
-        // Instant barrage cancel on button release + stop barrage sound
-        if (type.getMoveClass() == getMoveClass() && !pressed) {
-            attacker.cancelMove();
-            if (attacker.getUser() instanceof net.minecraft.server.level.ServerPlayer sp) {
-                sp.connection.send(new net.minecraft.network.protocol.game.ClientboundStopSoundPacket(null, net.minecraft.sounds.SoundSource.PLAYERS));
-            }
-        }
-    }
-
-    @Override
     protected @NonNull MainBarrageAttack<A> getThis() {
         return this;
     }
@@ -109,11 +96,21 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
         }
 
         if (attacker.getBaseEntity().level() instanceof ServerLevel serverLevel) {
-            final Vec3 strikePos = attacker.getBaseEntity().position().add(0.0, 1.2, 0.0);
+            final Vec3 look = attacker.getBaseEntity().getLookAngle();
+            Vec3 right = new Vec3(-look.z, 0.0, look.x);
+            if (right.lengthSqr() > 1.0e-4) {
+                right = right.normalize();
+            } else {
+                right = new Vec3(1.0, 0.0, 0.0);
+            }
+            final double sideSign = (attacker.getBaseEntity().tickCount % 2 == 0) ? 1.0 : -1.0;
+            final Vec3 strikePos = attacker.getBaseEntity().position()
+                    .add(right.scale(sideSign * 1.25))
+                    .add(0.0, 1.45, 0.0);
             serverLevel.sendParticles(
                     net.arna.jcraft.api.registry.JParticleTypeRegistry.DO.get(),
                     strikePos.x, strikePos.y, strikePos.z,
-                    2, 0.4, 0.4, 0.4, 0.02
+                    1, 0.2, 0.25, 0.2, 0.02
             );
         }
 

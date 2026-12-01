@@ -5,6 +5,7 @@ import lombok.NonNull;
 import net.arna.jcraft.api.stand.StandEntity;
 import net.arna.jcraft.common.util.StandAnimationState;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
@@ -61,17 +62,27 @@ public abstract class AbstractChargeAttack<T extends AbstractChargeAttack<T, A, 
 
     protected void tickChargeAttack(final StandEntity<A, S> attacker, final boolean shouldPerform, final float moveDistance, final int windupPoint) {
         if (shouldPerform) {
-            //float t = 1f - (float) curMoveStun / (float) realInitTime;
-            final Vec3 newPos = advanceChargePos(attacker, moveDistance, windupPoint);
-            //stand.setDistanceOffset(1 + attackDist * t * t);
-            attacker.setFreePos(new Vector3f((float) newPos.x, (float) newPos.y, (float) newPos.z));
-            attacker.setFree(true);
+            if (attacker.isRemote()) {
+                final Vec3 step = attacker.getAimLookAngle().scale(moveDistance / Math.max(1, windupPoint));
+                attacker.noPhysics = false;
+                attacker.move(MoverType.SELF, step);
+                attacker.sendPilotSync(false);
+            } else {
+                //float t = 1f - (float) curMoveStun / (float) realInitTime;
+                final Vec3 newPos = advanceChargePos(attacker, moveDistance, windupPoint);
+                //stand.setDistanceOffset(1 + attackDist * t * t);
+                attacker.setFreePos(new Vector3f((float) newPos.x, (float) newPos.y, (float) newPos.z));
+                attacker.setFree(true);
+            }
         } else {
             prepDetachmentMove(attacker, attacker.getUserOrThrow());
         }
     }
 
     public static void prepDetachmentMove(final StandEntity<?, ?> attacker, final LivingEntity user) {
+        if (attacker.isRemote()) {
+            return;
+        }
         attacker.setPos(user.position());
         attacker.setYHeadRot(user.getYHeadRot());
         attacker.setYBodyRot(user.getYHeadRot());

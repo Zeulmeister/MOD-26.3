@@ -491,7 +491,11 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
         final Direction gravDir = GravityChangerAPI.getGravityDirection(user);
 
         final Vec3 hPos = getOffsetHeightPos(attacker);
-        Vec3 rotVec = (staticY || attacker.isRemote()) ? getRotVec(attacker) : userRotVec;
+        Vec3 rotVec = staticY
+                ? getRotVec(attacker)
+                : (attacker.isRemote() && attacker instanceof StandEntity<?, ?> stand
+                        ? stand.getAimLookAngle()
+                        : userRotVec);
         final Vec3 upVec = new Vec3(gravDir.step()).scale(-1.0);
 
         if (staticY) {
@@ -538,6 +542,10 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
     }
 
     public static Vec3 getAimDirection(final IAttacker<?, ?> attacker) {
+        if (attacker.isRemote() && attacker instanceof StandEntity<?, ?> stand) {
+            final Vec3 dir = stand.getAimLookAngle();
+            return dir.lengthSqr() > 1.0e-6 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);
+        }
         final LivingEntity aimEntity = attacker.isRemote() ? attacker.getBaseEntity() : attacker.getUserOrThrow();
         final Vec3 dir = aimEntity.getLookAngle();
         return dir.lengthSqr() > 1.0e-6 ? dir.normalize() : new Vec3(0.0, 0.0, 1.0);

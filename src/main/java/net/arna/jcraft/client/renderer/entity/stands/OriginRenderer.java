@@ -1,21 +1,29 @@
 package net.arna.jcraft.client.renderer.entity.stands;
 
 import lombok.NonNull;
+import mod.azure.azurelib.animation.cache.AzBakedAnimationCache;
+import mod.azure.azurelib.animation.primitive.AzBakedAnimation;
+import mod.azure.azurelib.animation.primitive.AzBakedAnimations;
 import mod.azure.azurelib.model.AzBone;
 import mod.azure.azurelib.render.AzLayerRenderer;
 import mod.azure.azurelib.render.AzRendererPipeline;
 import mod.azure.azurelib.render.AzRendererPipelineContext;
+import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.registry.JStandTypeRegistry;
 import net.arna.jcraft.client.JClientConfig;
 import net.arna.jcraft.client.renderer.entity.StandEntityModelRenderer;
 import net.arna.jcraft.client.renderer.entity.layer.OriginGlowLayer;
 import net.arna.jcraft.client.util.JAzRenderAccess;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
+import net.arna.jcraft.common.stand.OriginSkillCatalog;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -25,14 +33,48 @@ import java.util.function.Function;
 @Environment(EnvType.CLIENT)
 public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
     public static final float BARRAGE_PHANTOM_ARM_ALPHA = 0.58f;
+    public static final float FIRST_PERSON_BARRAGE_ARM_ALPHA = 0.42f;
+    private static final String[] PHANTOM_BARRAGE_BONES = {
+            "barrage_right_arm", "barrage_right_arm2", "barrage_right_arm3",
+            "barrage_left_arm", "barrage_left_arm2", "barrage_left_arm3"
+    };
+    private static final String[] FIRST_PERSON_LEFT_BARRAGE_BONES = {
+            "barrage_left_arm", "barrage_left_arm2", "barrage_left_arm3"
+    };
+    private static final String[] FIRST_PERSON_RIGHT_BARRAGE_BONES = {
+            "barrage_right_arm", "barrage_right_arm2", "barrage_right_arm3"
+    };
+    private static final Set<String> FIRST_PERSON_BARRAGE_HIDDEN_BONES = Set.of(
+            "torso", "body", "upperBody", "chest_core", "back_core", "head", "crown_halo",
+            "void_ring_outer", "void_ring_inner",
+            "wing_left_upper", "wing_left_mid", "wing_left_lower",
+            "wing_right_upper", "wing_right_mid", "wing_right_lower",
+            "cloak_back", "cloak_back_lower", "cloak_left", "cloak_right",
+            "pauldron_left", "pauldron_right",
+            "legLeft", "lower_legLeft", "legRight", "lower_legRight"
+    );
+    private static final Set<String> FIRST_PERSON_COMBAT_HIDDEN_RINGS = Set.of(
+            "void_ring_outer", "void_ring_inner"
+    );
 
     public OriginRenderer(final @NonNull EntityRendererProvider.Context context) {
         super(context, b -> b
+                        .setAnimatorProvider(OriginAnimator::new)
                         .setModelRenderer(OriginModelRenderer::new)
                         .setPrerenderEntry(originPreRenderEntry())
                         .addRenderLayer(new StandEntityRenderer.StandHandItemsRenderLayer<>())
                         .addRenderLayer(new OriginGlowLayer()),
                 JStandTypeRegistry.ORIGIN.get(), 0f, 0f);
+    }
+
+    public static boolean isLocalFirstPerson(final @NonNull OriginEntity origin) {
+        return !origin.isUiPreview() && StandEntityRenderer.shouldApplyAlpha(origin);
+    }
+
+    public static boolean isLocalFirstPersonBarrage(final @NonNull OriginEntity origin) {
+        return isLocalFirstPerson(origin)
+                && origin.getState() == OriginEntity.State.BARRAGE
+                && origin.getMoveStun() > 0;
     }
 
     /**
@@ -83,6 +125,160 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
         return entity.isUiPreview() ? 15 : super.getBlockLightLevel(entity, pos);
     }
 
+    public static class OriginAnimator extends StandAnimator<OriginEntity> {
+        public OriginAnimator() {
+            super(JStandTypeRegistry.ORIGIN.get().getId().withPath(ANIMATION_STR_TEMPLATE::formatted),
+                    false, false, 0f, 0f, 90f);
+        }
+
+        @Override
+        public @Nullable AzBakedAnimation getAnimation(final @Nullable OriginEntity animatable, final String name) {
+            final OriginSkillCatalog.BorrowedAnimSpec spec = OriginSkillCatalog.BorrowedAnimSpec.parse(name);
+            if (spec != null) {
+                final AzBakedAnimations baked = AzBakedAnimationCache.getInstance()
+                        .getNullable(JCraft.id(ANIMATION_STR_TEMPLATE.formatted(spec.standPath())));
+                if (baked != null) {
+                    final AzBakedAnimation clip = baked.getAnimation(spec.clipName());
+                    if (clip != null) {
+                        return clip;
+                    }
+                }
+                final String fallbackClip = animatable != null ? animatable.getState().getNativeClipName() : "idle";
+                return super.getAnimation(animatable, fallbackClip);
+            }
+            return super.getAnimation(animatable, name);
+        }
+
+        @Override
+        public void setCustomAnimations(final @NonNull OriginEntity animatable, final float partialTicks) {
+            super.setCustomAnimations(animatable, partialTicks);
+            if (isLocalFirstPersonBarrage(animatable)) {
+                final var model = context().boneCache().getBakedModel();
+                final AzBone leftArm = model.getBoneOrNull("armLeft");
+                if (leftArm != null) {
+                    leftArm.setPosX(Math.max(5.0f, leftArm.getPosX() + 5.0f));
+                    leftArm.setPosY(leftArm.getPosY() - 3.0f);
+                }
+                final AzBone rightArm = model.getBoneOrNull("armRight");
+                if (rightArm != null) {
+                    rightArm.setPosX(Math.min(-5.0f, rightArm.getPosX() - 5.0f));
+                    rightArm.setPosY(rightArm.getPosY() - 3.0f);
+                }
+                for (final String name : FIRST_PERSON_LEFT_BARRAGE_BONES) {
+                    final AzBone arm = model.getBoneOrNull(name);
+                    if (arm != null) {
+                        arm.setPosX(Math.max(6.5f, arm.getPosX() + 6.5f));
+                        arm.setPosY(arm.getPosY() - 3.0f);
+                    }
+                }
+                for (final String name : FIRST_PERSON_RIGHT_BARRAGE_BONES) {
+                    final AzBone arm = model.getBoneOrNull(name);
+                    if (arm != null) {
+                        arm.setPosX(Math.min(-6.5f, arm.getPosX() - 6.5f));
+                        arm.setPosY(arm.getPosY() - 3.0f);
+                    }
+                }
+                return;
+            }
+            if (!animatable.isPlayingBorrowedAnim()) {
+                return;
+            }
+            final var model = context().boneCache().getBakedModel();
+            for (final String armName : PHANTOM_BARRAGE_BONES) {
+                final AzBone arm = model.getBoneOrNull(armName);
+                if (arm != null) {
+                    arm.setScaleX(0.0f);
+                    arm.setScaleY(0.0f);
+                    arm.setScaleZ(0.0f);
+                }
+            }
+
+            final float t = animatable.tickCount + partialTicks;
+            final float combatBoost = animatable.getMoveStun() > 0 ? 1.0f : 0.35f;
+
+            final AzBone outerRing = model.getBoneOrNull("void_ring_outer");
+            if (outerRing != null) {
+                outerRing.setRotZ(t * (0.14f + 0.16f * combatBoost));
+                outerRing.setRotX(0.08f * Mth.sin(t * 0.22f));
+            }
+            final AzBone innerRing = model.getBoneOrNull("void_ring_inner");
+            if (innerRing != null) {
+                innerRing.setRotZ(-t * (0.20f + 0.22f * combatBoost));
+                innerRing.setRotY(0.10f * Mth.cos(t * 0.26f));
+            }
+
+            animateWingPair(model.getBoneOrNull("wing_left_upper"), model.getBoneOrNull("wing_right_upper"), t, combatBoost, 0.26f, 0.0f);
+            animateWingPair(model.getBoneOrNull("wing_left_mid"), model.getBoneOrNull("wing_right_mid"), t, combatBoost, 0.20f, 0.7f);
+            animateWingPair(model.getBoneOrNull("wing_left_lower"), model.getBoneOrNull("wing_right_lower"), t, combatBoost, 0.14f, 1.4f);
+
+            final AzBone cloakBack = model.getBoneOrNull("cloak_back");
+            if (cloakBack != null) {
+                cloakBack.setRotX((0.18f + 0.12f * combatBoost) + 0.09f * Mth.sin(t * 0.34f));
+            }
+            final AzBone cloakBackLower = model.getBoneOrNull("cloak_back_lower");
+            if (cloakBackLower != null) {
+                cloakBackLower.setRotX((0.12f + 0.10f * combatBoost) + 0.12f * Mth.cos(t * 0.38f));
+            }
+            final AzBone cloakLeft = model.getBoneOrNull("cloak_left");
+            if (cloakLeft != null) {
+                cloakLeft.setRotZ(0.10f + 0.08f * Mth.sin(t * 0.32f));
+            }
+            final AzBone cloakRight = model.getBoneOrNull("cloak_right");
+            if (cloakRight != null) {
+                cloakRight.setRotZ(-(0.10f + 0.08f * Mth.sin(t * 0.32f)));
+            }
+
+            final AzBone crownHalo = model.getBoneOrNull("crown_halo");
+            if (crownHalo != null) {
+                crownHalo.setPosY(0.35f * Mth.sin(t * 0.28f));
+                crownHalo.setRotY(t * 0.06f);
+            }
+
+            final AzBone pauldronLeft = model.getBoneOrNull("pauldron_left");
+            if (pauldronLeft != null) {
+                pauldronLeft.setRotZ(0.08f * combatBoost + 0.04f * Mth.sin(t * 0.3f));
+            }
+            final AzBone pauldronRight = model.getBoneOrNull("pauldron_right");
+            if (pauldronRight != null) {
+                pauldronRight.setRotZ(-(0.08f * combatBoost + 0.04f * Mth.sin(t * 0.3f)));
+            }
+
+            final float corePulse = 1.0f + 0.06f * Mth.sin(t * 0.45f);
+            final AzBone chestCore = model.getBoneOrNull("chest_core");
+            if (chestCore != null) {
+                chestCore.setScaleX(corePulse);
+                chestCore.setScaleY(corePulse);
+                chestCore.setScaleZ(corePulse);
+            }
+            final AzBone backCore = model.getBoneOrNull("back_core");
+            if (backCore != null) {
+                backCore.setScaleX(corePulse);
+                backCore.setScaleY(corePulse);
+                backCore.setScaleZ(corePulse);
+            }
+        }
+
+        private static void animateWingPair(
+                final @Nullable AzBone left,
+                final @Nullable AzBone right,
+                final float t,
+                final float combatBoost,
+                final float baseFlare,
+                final float phase) {
+            final float flap = 0.07f * Mth.sin(t * 0.36f + phase);
+            final float yRot = baseFlare + 0.14f * combatBoost + flap;
+            final float zRot = 0.06f * combatBoost + 0.04f * Mth.cos(t * 0.36f + phase);
+            if (left != null) {
+                left.setRotY(-yRot);
+                left.setRotZ(zRot);
+            }
+            if (right != null) {
+                right.setRotY(yRot);
+                right.setRotZ(-zRot);
+            }
+        }
+    }
+
     private static final class OriginModelRenderer extends StandEntityModelRenderer<OriginEntity> {
         private OriginModelRenderer(
                 final @NonNull AzRendererPipeline<UUID, OriginEntity> pipeline,
@@ -94,9 +290,22 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
         protected void renderCubesOfBone(
                 final @NonNull AzRendererPipelineContext<UUID, OriginEntity> pc,
                 final @NonNull AzBone bone) {
-            if (bone.getName().startsWith("barrage_")) {
+            final OriginEntity origin = pc.animatable();
+            final String boneName = bone.getName();
+            if (isLocalFirstPersonBarrage(origin) && FIRST_PERSON_BARRAGE_HIDDEN_BONES.contains(boneName)) {
+                return;
+            }
+            if (isLocalFirstPerson(origin)
+                    && (origin.getMoveStun() > 0 || origin.isBlocking())
+                    && FIRST_PERSON_COMBAT_HIDDEN_RINGS.contains(boneName)) {
+                return;
+            }
+            if (boneName.startsWith("barrage_")) {
                 final int prevColor = pc.renderColor();
-                JAzRenderAccess.setAlpha(pc, JAzRenderAccess.getAlpha(pc) * BARRAGE_PHANTOM_ARM_ALPHA);
+                final float armAlpha = isLocalFirstPersonBarrage(origin)
+                        ? FIRST_PERSON_BARRAGE_ARM_ALPHA
+                        : BARRAGE_PHANTOM_ARM_ALPHA;
+                JAzRenderAccess.setAlpha(pc, JAzRenderAccess.getAlpha(pc) * armAlpha);
                 try {
                     super.renderCubesOfBone(pc, bone);
                 } finally {

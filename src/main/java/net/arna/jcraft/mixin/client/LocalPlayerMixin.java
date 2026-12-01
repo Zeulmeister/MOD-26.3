@@ -29,7 +29,7 @@ public class LocalPlayerMixin {
     )
     private void jcraft$disableSpaceDoubleTapWhenCreaming(Abilities abilities, boolean value, Operation<Void> original) {
         LocalPlayer self = (LocalPlayer) (Object) this;
-        if (!CreamEntity.isCreaming(self)) {
+        if (!CreamEntity.isCreaming(self) && !StandRemoteControlHandler.isControlling(Minecraft.getInstance())) {
             original.call(abilities, value);
         }
     }

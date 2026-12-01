@@ -92,6 +92,19 @@ public class ClientPacketHandler {
         register(S2C_BOUND_SOUND, ClientPacketHandler::handleBoundSound);
         register(S2C_COLOR_SHIFT, ClientPacketHandler::handleColorShift);
         register(S2C_KINETIC_TS_COUNT, ClientPacketHandler::handleKineticTsCount);
+        register(S2C_STAND_PILOT_SYNC, ClientPacketHandler::handleStandPilotSync);
+    }
+
+    private static void handleStandPilotSync(final @NonNull Minecraft client, final FriendlyByteBuf buf) {
+        final int entityId = buf.readVarInt();
+        final double x = buf.readDouble();
+        final double y = buf.readDouble();
+        final double z = buf.readDouble();
+        final boolean syncRot = buf.readBoolean();
+        final float yRot = syncRot ? buf.readFloat() : 0.0f;
+        final float xRot = syncRot ? buf.readFloat() : 0.0f;
+        client.execute(() -> net.arna.jcraft.client.remote.StandRemoteControlHandler.applyServerReconciliation(
+                client, entityId, x, y, z, syncRot, yRot, xRot));
     }
 
     private static void handleColorShift(final @NonNull Minecraft client, final FriendlyByteBuf buf) {

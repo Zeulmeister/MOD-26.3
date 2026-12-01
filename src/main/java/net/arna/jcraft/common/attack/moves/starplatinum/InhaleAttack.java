@@ -62,8 +62,8 @@ public final class InhaleAttack<A extends StandEntity<? extends A, ?>> extends A
             return;
         }
 
-        final Vec3 rotVec = attacker.getUserOrThrow().getLookAngle();
-        final Vec3 eyePos = attacker.isFree() ?
+        final Vec3 rotVec = attacker.isRemote() ? attacker.getAimLookAngle() : attacker.getUserOrThrow().getLookAngle();
+        final Vec3 eyePos = (attacker.isFree() && !attacker.isRemote()) ?
                 new Vec3(attacker.getFreePos()).add(RotationUtil.vecPlayerToWorld(new Vec3(0, attacker.getBbHeight(), 0), GravityChangerAPI.getGravityDirection(attacker)))
                 : attacker.getEyePosition();
         final Vec3 fPos = eyePos.add(rotVec.scale(1.75));

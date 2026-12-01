@@ -58,6 +58,7 @@ import java.util.Set;
 public class OriginArsenalScreen extends Screen {
     public static final int TAB_SKILLS = 0;
     public static final int TAB_STUDIO = 1;
+    private static final int PREVIEW_ENTITY_ID = -1337;
     public static final int TAB_PROFILES = 2;
 
     private static final int ROW_H = 25;
@@ -219,6 +220,7 @@ public class OriginArsenalScreen extends Screen {
         }
         if (previewOrigin == null || previewOrigin.level() != mc.level) {
             previewOrigin = new OriginEntity(mc.level);
+            previewOrigin.setId(PREVIEW_ENTITY_ID);
             previewOrigin.setUiPreview(true);
             previewOrigin.setPlaySummonAnim(false);
             previewOrigin.tickCount = 40;
@@ -613,6 +615,26 @@ public class OriginArsenalScreen extends Screen {
         ensurePreviewEntity();
         if (previewOrigin != null) {
             previewOrigin.setPlaySummonAnim(false);
+            String previewBorrowed = "";
+            MoveClass previewSlot = switch (state) {
+                case HEAVY -> MoveClass.HEAVY;
+                case TIME_STOP, ULTIMATE -> MoveClass.ULTIMATE;
+                case GRAB, SPECIAL3 -> MoveClass.SPECIAL3;
+                default -> null;
+            };
+            if (previewSlot != null) {
+                String equippedId = localLoadout.getOrDefault(previewSlot, OriginSkillCatalog.getDefaultId(previewSlot));
+                OriginSkillCatalog.SkillEntry entry = OriginSkillCatalog.resolveForSlot(
+                        previewSlot, equippedId, JServerConfig.ORIGIN_FREE_BINDS.getValue());
+                if (entry != null) {
+                    OriginSkillCatalog.BorrowedAnimSpec spec = OriginSkillCatalog.extractBorrowedAnim(
+                            entry.standId(), entry.sourceEntry().getAnimState(), entry.templateMove());
+                    if (spec != null) {
+                        previewBorrowed = spec.encode();
+                    }
+                }
+            }
+            previewOrigin.setBorrowedAnim(previewBorrowed);
             previewOrigin.setState(state);
             previewAnimState = state;
             previewAnimTicks = durationTicks;

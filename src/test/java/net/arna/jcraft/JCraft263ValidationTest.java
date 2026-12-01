@@ -2551,4 +2551,245 @@ public final class JCraft263ValidationTest {
             }
         }
     }
+
+    @Test
+    void verifyPilotPolishAndOriginBorrowedAnimations() throws Exception {
+        ClassLoader cl = JCraft263ValidationTest.class.getClassLoader();
+
+        // 1. Pilot Mode S2C reconciliation packet registration & client handler
+        assertTrue(cl.getResource("net/arna/jcraft/common/network/s2c/StandPilotSyncPacket.class") != null,
+                "StandPilotSyncPacket.class must exist");
+        ClassNode pktRegCn = readClassNode(cl, "net/arna/jcraft/api/registry/JPacketRegistry.class");
+        assertTrue(pktRegCn.fields.stream().anyMatch(f -> "S2C_STAND_PILOT_SYNC".equals(f.name)),
+                "JPacketRegistry must declare S2C_STAND_PILOT_SYNC");
+        ClassNode jcraftCn = readClassNode(cl, "net/arna/jcraft/JCraft.class");
+        assertTrue(anyMethodReferencesOwnerOrField(jcraftCn, "init", "S2C_STAND_PILOT_SYNC"),
+                "JCraft.init must pre-register S2C_STAND_PILOT_SYNC");
+        ClassNode clientPktCn = readClassNode(cl, "net/arna/jcraft/client/net/ClientPacketHandler.class");
+        assertTrue(anyMethodReferencesOwnerOrField(clientPktCn, "init", "S2C_STAND_PILOT_SYNC")
+                        && methodCallsName(clientPktCn, "handleStandPilotSync", "execute")
+                        && !methodCallsName(clientPktCn, "handleStandPilotSync", "getEntity"),
+                "ClientPacketHandler must register and dispatch S2C_STAND_PILOT_SYNC onto client.execute");
+
+        // 2. StandEntity & StandRotationPacket pilot sync, bounds AABB fix, 3D aim, and ult/move edge cases
+        ClassNode standEntityCn = readClassNode(cl, "net/arna/jcraft/api/stand/StandEntity.class");
+        assertTrue(standEntityCn.methods.stream().anyMatch(m -> "getAimLookAngle".equals(m.name)),
+                "StandEntity must declare getAimLookAngle()");
+        assertTrue(standEntityCn.methods.stream().anyMatch(m -> "sendPilotSync".equals(m.name)),
+                "StandEntity must declare sendPilotSync(boolean)");
+        assertTrue(!methodCallsName(standEntityCn, "tick", "setPosRaw"),
+                "StandEntity.tick must use setPos (not setPosRaw) when clamping maxRange");
+
+        ClassNode standRotCn = readClassNode(cl, "net/arna/jcraft/common/network/c2s/StandRotationPacket.class");
+        assertTrue(anyMethodCallsName(standRotCn, "sendPilotSync"),
+                "StandRotationPacket must reconcile diverged positions via sendPilotSync");
+
+        ClassNode simpleAtkCn = readClassNode(cl, "net/arna/jcraft/api/attack/moves/AbstractSimpleAttack.class");
+        assertTrue(methodCallsName(simpleAtkCn, "getAimDirection", "getAimLookAngle"),
+                "AbstractSimpleAttack.getAimDirection must use StandEntity.getAimLookAngle in Pilot Mode");
+
+        ClassNode chargeAtkCn = readClassNode(cl, "net/arna/jcraft/api/attack/moves/AbstractChargeAttack.class");
+        assertTrue(methodCallsName(chargeAtkCn, "prepDetachmentMove", "isRemote"),
+                "AbstractChargeAttack.prepDetachmentMove must not snap piloted Stand back to user");
+
+        ClassNode counterAtkCn = readClassNode(cl, "net/arna/jcraft/api/attack/moves/AbstractCounterAttack.class");
+        assertTrue(methodCallsName(counterAtkCn, "perform", "isRemote"),
+                "AbstractCounterAttack.perform must preserve pilot mode state");
+
+        ClassNode timeEraseCn = readClassNode(cl, "net/arna/jcraft/common/attack/moves/kingcrimson/TimeEraseMove.class");
+        assertTrue(anyMethodCallsName(timeEraseCn, "refreshDimensions"),
+                "TimeEraseMove must restore user dimensions when Time Erase ends");
+
+        ClassNode localPlayerMixinCn = readClassNode(cl, "net/arna/jcraft/mixin/client/LocalPlayerMixin.class");
+        assertTrue(methodCallsName(localPlayerMixinCn, "jcraft$disableSpaceDoubleTapWhenCreaming", "isControlling"),
+                "LocalPlayerMixin must prevent double-tap Space flight toggle while piloting");
+
+        // 3. Origin dynamic borrowed skill animations & unique barrage preservation
+        var specOnce = net.arna.jcraft.common.stand.OriginSkillCatalog.BorrowedAnimSpec.parse(
+                "@borrow:star_platinum|animation.star_platinum.star_finger|O");
+        assertTrue(specOnce != null
+                        && "star_platinum".equals(specOnce.standPath())
+                        && "animation.star_platinum.star_finger".equals(specOnce.clipName())
+                        && !specOnce.looping(),
+                "BorrowedAnimSpec must parse PLAY_ONCE specs");
+        assertEquals("@borrow:star_platinum|animation.star_platinum.star_finger|O", specOnce.encode());
+
+        var specLoop = net.arna.jcraft.common.stand.OriginSkillCatalog.BorrowedAnimSpec.parse(
+                "@borrow:the_world|animation.theworld.charge|L");
+        assertTrue(specLoop != null && specLoop.looping(), "BorrowedAnimSpec must parse LOOP specs");
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.BorrowedAnimSpec.parse("idle") == null
+                        && net.arna.jcraft.common.stand.OriginSkillCatalog.BorrowedAnimSpec.parse("@borrow:metallica|clip|O") == null,
+                "BorrowedAnimSpec must reject native/non-humanoid animation strings");
+
+        assertEquals(23, net.arna.jcraft.common.stand.OriginSkillCatalog.HUMANOID_ANIM_STANDS.size(),
+                "HUMANOID_ANIM_STANDS must cover all 23 humanoid Stands");
+        for (String standPath : net.arna.jcraft.common.stand.OriginSkillCatalog.HUMANOID_ANIM_STANDS) {
+            assertTrue(Files.exists(RESOURCES_ROOT.resolve("assets/jcraft/animations/" + standPath + ".animation.json")),
+                    "Humanoid animation JSON must exist for: " + standPath);
+        }
+        for (String excluded : List.of("origin", "metallica", "aerosmith", "the_fool", "horus", "mandom", "the_sun")) {
+            assertFalse(net.arna.jcraft.common.stand.OriginSkillCatalog.HUMANOID_ANIM_STANDS.contains(excluded),
+                    "Non-humanoid / self stand must be excluded: " + excluded);
+        }
+
+        final class DummyMove extends net.arna.jcraft.api.attack.moves.AbstractMove<DummyMove, net.arna.jcraft.common.entity.stand.OriginEntity> {
+            DummyMove() { super(0, 4, 8, 1.0f); }
+            @Override public net.arna.jcraft.api.attack.MoveType<DummyMove> getMoveType() { return null; }
+            @Override public java.util.Set<net.minecraft.world.entity.LivingEntity> perform(
+                    net.arna.jcraft.common.entity.stand.OriginEntity a, net.minecraft.world.entity.LivingEntity u) { return java.util.Set.of(); }
+            @Override protected DummyMove getThis() { return this; }
+            @Override public DummyMove copy() { return new DummyMove(); }
+        }
+        var sampleMove = new DummyMove();
+
+        var spHeavy = net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "star_platinum"),
+                "animation.star_platinum.heavy",
+                false,
+                sampleMove);
+        assertTrue(spHeavy != null
+                        && "star_platinum".equals(spHeavy.standPath())
+                        && "animation.star_platinum.heavy".equals(spHeavy.clipName())
+                        && !spHeavy.looping(),
+                "buildBorrowedAnimSpec must build PLAY_ONCE spec for Star Platinum heavy");
+
+        var twCharge = net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "the_world"),
+                "animation.theworld.charge",
+                true,
+                sampleMove);
+        assertTrue(twCharge != null && twCharge.looping(),
+                "buildBorrowedAnimSpec must preserve LOOP flag");
+
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "origin"),
+                        "heavy",
+                        false,
+                        sampleMove) == null,
+                "buildBorrowedAnimSpec must return null for Origin's own skills");
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "metallica"),
+                        "animation.metallica.cleave",
+                        false,
+                        sampleMove) == null,
+                "buildBorrowedAnimSpec must return null for non-humanoid Metallica");
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "star_platinum_the_world"),
+                        "animation.sptw.idle",
+                        true,
+                        sampleMove) == null,
+                "buildBorrowedAnimSpec must reject prefixed idle clips");
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "star_platinum"),
+                        "idle",
+                        true,
+                        sampleMove) == null,
+                "buildBorrowedAnimSpec must reject bare idle clips");
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "the_world"),
+                        "animation.theworld.block",
+                        true,
+                        sampleMove) == null,
+                "buildBorrowedAnimSpec must reject block clips");
+        assertTrue(net.arna.jcraft.common.stand.OriginSkillCatalog.buildBorrowedAnimSpec(
+                        net.minecraft.resources.Identifier.fromNamespaceAndPath("jcraft", "star_platinum"),
+                        "   ",
+                        false,
+                        sampleMove) == null,
+                "buildBorrowedAnimSpec must reject blank clip names");
+
+        ClassNode catalogCn = readClassNode(cl, "net/arna/jcraft/common/stand/OriginSkillCatalog.class");
+        assertTrue(anyMethodReferencesOwnerOrField(catalogCn, "extractBorrowedAnim", "AbstractBarrageAttack")
+                        && anyMethodReferencesOwnerOrField(catalogCn, "extractBorrowedAnim", "AzControllerPlayAnimationSequenceAction")
+                        && methodCallsName(catalogCn, "extractBorrowedAnim", "buildBorrowedAnimSpec")
+                        && anyMethodReferencesOwnerOrField(catalogCn, "pickAnimState", "AbstractBarrageAttack"),
+                "OriginSkillCatalog must extract AzCommand sequence clips via buildBorrowedAnimSpec and reject AbstractBarrageAttack");
+        ClassNode originEntityCn = readClassNode(cl, "net/arna/jcraft/common/entity/stand/OriginEntity.class");
+        assertTrue(anyMethodReferencesOwnerOrField(originEntityCn, "setMove", "AbstractBarrageAttack")
+                        && methodCallsName(originEntityCn, "setMove", "setBorrowedAnim")
+                        && methodCallsName(originEntityCn, "rebuildLoadoutFromUser", "registerBorrowedAnimsForTree"),
+                "OriginEntity must register borrowed anims per tree, set BORROWED_ANIM in setMove, and preserve Origin's unique barrage");
+
+        ClassNode originAnimCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/stands/OriginRenderer$OriginAnimator.class");
+        assertTrue(originAnimCn.methods.stream().anyMatch(m -> "getAnimation".equals(m.name))
+                        && originAnimCn.methods.stream().anyMatch(m -> "setCustomAnimations".equals(m.name)),
+                "OriginRenderer$OriginAnimator must override getAnimation and setCustomAnimations");
+
+        String originGeoRaw = Files.readString(RESOURCES_ROOT.resolve("assets/jcraft/geo/origin.geo.json"), StandardCharsets.UTF_8);
+        assertTrue(originGeoRaw.contains("\"bipedHandRight\"") && originGeoRaw.contains("\"bipedHandLeft\""),
+                "origin.geo.json must define bipedHandRight and bipedHandLeft locators");
+    }
+
+    @Test
+    void verifyOriginStudioFirstPersonHudAudioAndAdvancements() throws Exception {
+        ClassLoader cl = JCraft263ValidationTest.class.getClassLoader();
+
+        // 1. 3D Studio crash fix: preview entity ID assignment & empty hand item guard
+        ClassNode arsenalCn = readClassNode(cl, "net/arna/jcraft/client/gui/screen/OriginArsenalScreen.class");
+        assertTrue(methodCallsName(arsenalCn, "ensurePreviewEntity", "setId"),
+                "OriginArsenalScreen.ensurePreviewEntity must assign a preview entity ID via setId");
+        ClassNode handLayerCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/AbstractEntityRenderer$HandItemsRenderLayer.class");
+        assertTrue(methodCallsName(handLayerCn, "itemStackForBone", "isEmpty"),
+                "HandItemsRenderLayer.itemStackForBone must return null for ItemStack.EMPTY");
+
+        // 2. Origin first-person barrage & combat visibility
+        ClassNode originRendererCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/stands/OriginRenderer.class");
+        assertTrue(originRendererCn.methods.stream().anyMatch(m -> "isLocalFirstPerson".equals(m.name))
+                        && originRendererCn.methods.stream().anyMatch(m -> "isLocalFirstPersonBarrage".equals(m.name)),
+                "OriginRenderer must expose isLocalFirstPerson and isLocalFirstPersonBarrage helpers");
+        ClassNode originModelRendererCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/stands/OriginRenderer$OriginModelRenderer.class");
+        assertTrue(methodCallsName(originModelRendererCn, "renderCubesOfBone", "isLocalFirstPersonBarrage"),
+                "OriginRenderer$OriginModelRenderer.renderCubesOfBone must suppress obstructive bones in first-person barrage");
+        ClassNode originEntityCn = readClassNode(cl, "net/arna/jcraft/common/entity/stand/OriginEntity.class");
+        assertTrue(originEntityCn.methods.stream().anyMatch(m -> "setLocalFirstPersonPredicate".equals(m.name)),
+                "OriginEntity must declare setLocalFirstPersonPredicate for server-safe first-person particle filtering");
+        ClassNode clientInitCn = readClassNode(cl, "net/arna/jcraft/client/JCraftClient.class");
+        assertTrue(methodCallsName(clientInitCn, "init", "setLocalFirstPersonPredicate"),
+                "JCraftClient.init must register OriginEntity's local first-person predicate");
+
+        // 3. Ability HUD real cooldown resolution & 9th TOSS slot for Origin
+        ClassNode hudCn = readClassNode(cl, "net/arna/jcraft/client/gui/hud/JCraftAbilityHud.class");
+        assertTrue(methodCallsName(hudCn, "resolveStandSlot", "resolveBoundCooldownType")
+                        && methodCallsName(hudCn, "resolveStandSlot", "getCooldownType")
+                        && anyMethodReferencesOwnerOrField(hudCn, null, "STAND_TOSS"),
+                "JCraftAbilityHud must resolve bound/entry cooldown types and include Origin's 9th TOSS slot");
+        ClassNode resolvedSlotCn = readClassNode(cl, "net/arna/jcraft/client/gui/hud/JCraftAbilityHud$ResolvedSlot.class");
+        assertTrue(resolvedSlotCn.fields.stream().anyMatch(f -> "cooldownType".equals(f.name))
+                        && resolvedSlotCn.fields.stream().anyMatch(f -> "keybindType".equals(f.name)),
+                "JCraftAbilityHud$ResolvedSlot must separate queried cooldownType from keybindType");
+
+        // 4. Targeted Barrage sound cancellation without wildcard SoundSource.PLAYERS stop
+        ClassNode mainBarrageCn = readClassNode(cl, "net/arna/jcraft/common/attack/moves/shared/MainBarrageAttack.class");
+        assertFalse(mainBarrageCn.methods.stream().anyMatch(m -> "onUserMoveInput".equals(m.name)),
+                "MainBarrageAttack must not duplicate AbstractBarrageAttack.onUserMoveInput");
+        ClassNode barrageCn = readClassNode(cl, "net/arna/jcraft/api/attack/moves/AbstractBarrageAttack.class");
+        assertFalse(anyMethodReferencesOwnerOrField(barrageCn, null, "PLAYERS"),
+                "AbstractBarrageAttack must not send wildcard ClientboundStopSoundPacket(null, SoundSource.PLAYERS)");
+        assertTrue(methodCallsName(barrageCn, "sendStopUnboundSoundsTo", "location"),
+                "AbstractBarrageAttack must stop only the specific barrage sound event");
+        ClassNode jspecCn = readClassNode(cl, "net/arna/jcraft/api/spec/JSpec.class");
+        assertTrue(methodCallsName(jspecCn, "cancelMove", "setCurrentMove"),
+                "JSpec.cancelMove must invoke setCurrentMove(null) so onDeactivate stops bound sounds");
+
+        // 5. Collector advancements Roundabout (30/30 Stands) & Legado (5/5 Specs)
+        JsonObject allStandsJson = JsonParser.parseString(
+                Files.readString(RESOURCES_ROOT.resolve("data/jcraft/advancement/obtain_all_stands.json"), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        JsonObject standCriteria = allStandsJson.getAsJsonObject("criteria");
+        JsonArray standReqs = allStandsJson.getAsJsonArray("requirements");
+        assertEquals(30, standCriteria.size(), "obtain_all_stands must list all 30 obtainable Stands");
+        assertEquals(30, standReqs.size(), "obtain_all_stands must require all 30 obtainable Stands");
+        assertTrue(standCriteria.has("has_origin") && standCriteria.has("has_crazy_diamond") && standCriteria.has("has_chariot_requiem"),
+                "obtain_all_stands must include origin, crazy_diamond, and chariot_requiem");
+
+        JsonObject allSpecsJson = JsonParser.parseString(
+                Files.readString(RESOURCES_ROOT.resolve("data/jcraft/advancement/obtain_all_specs.json"), StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        JsonObject specCriteria = allSpecsJson.getAsJsonObject("criteria");
+        JsonArray specReqs = allSpecsJson.getAsJsonArray("requirements");
+        assertEquals(5, specCriteria.size(), "obtain_all_specs must list all 5 obtainable Specs");
+        assertEquals(5, specReqs.size(), "obtain_all_specs must require all 5 obtainable Specs");
+        assertTrue(specCriteria.has("has_ranger"),
+                "obtain_all_specs must include ranger");
+    }
 }

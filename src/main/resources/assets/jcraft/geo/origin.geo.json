@@ -2195,6 +2195,12 @@
           ]
         },
         {
+          "name": "bipedHandRight",
+          "parent": "lower_armRight",
+          "pivot": [-5.8, 15.2, 0.2],
+          "rotation": [90, 0, -180]
+        },
+        {
           "name": "armLeft",
           "parent": "upperBody",
           "pivot": [4.650, 25, 0],
@@ -2291,6 +2297,12 @@
               }
             }
           ]
+        },
+        {
+          "name": "bipedHandLeft",
+          "parent": "lower_armLeft",
+          "pivot": [5.8, 15.2, 0.2],
+          "rotation": [90, 0, -180]
         },
         {
           "name": "barrage_right_arm",

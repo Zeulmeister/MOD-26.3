@@ -15,6 +15,7 @@ import net.arna.jcraft.api.attack.enums.BlockableType;
 import net.arna.jcraft.common.util.CooldownType;
 import net.arna.jcraft.api.attack.enums.MoveClass;
 import net.arna.jcraft.api.attack.enums.StunType;
+import net.arna.jcraft.api.attack.moves.AbstractBarrageAttack;
 import net.arna.jcraft.api.attack.moves.AbstractGrabAttack;
 import net.arna.jcraft.api.attack.moves.AbstractMove;
 import net.arna.jcraft.api.component.living.CommonHitPropertyComponent;
@@ -80,8 +81,12 @@ import org.joml.Vector3f;
 
 import java.lang.ref.WeakReference;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /**
  * The Origin Stand: obsidian-armored sovereign with violet aura that can dynamically
@@ -284,6 +289,10 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     private static final EntityDataAccessor<Float> IRON = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> METALLICA_INVISIBLE = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Optional<BlockPos>> SIPHON_POS = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
+    private static final EntityDataAccessor<String> BORROWED_ANIM = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.STRING);
+
+    private static final Map<String, AzCommand> BORROWED_COMMAND_CACHE = new ConcurrentHashMap<>();
+    private static volatile Predicate<OriginEntity> localFirstPersonPredicate = origin -> false;
 
     private static final Identifier SYNERGY_SPEED_MODIFIER_ID = JCraft.id("origin_synergy_speed");
     private static final AttributeModifier SYNERGY_SPEED_MODIFIER = new AttributeModifier(
@@ -297,6 +306,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     private int appliedMaxUltimates = -1;
     private int appliedCatalogGeneration = -1;
     private final EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> activeSkills = new EnumMap<>(MoveClass.class);
+    private final Map<AbstractMove<?, ?>, String> borrowedAnimByMove = new IdentityHashMap<>();
     private OriginSynergy.SynergySummary activeSynergies = OriginSynergy.SynergySummary.EMPTY;
     private boolean uiPreview = false;
     private int bisectChargeTime = 0;
@@ -330,6 +340,44 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         builder.define(IRON, 80.0f);
         builder.define(METALLICA_INVISIBLE, false);
         builder.define(SIPHON_POS, Optional.empty());
+        builder.define(BORROWED_ANIM, "");
+    }
+
+    public String getBorrowedAnim() {
+        return entityData.get(BORROWED_ANIM);
+    }
+
+    public void setBorrowedAnim(final @Nullable String anim) {
+        final String clean = anim == null ? "" : anim;
+        if (!Objects.equals(entityData.get(BORROWED_ANIM), clean)) {
+            entityData.set(BORROWED_ANIM, clean);
+        }
+    }
+
+    public static void setLocalFirstPersonPredicate(final @Nullable Predicate<OriginEntity> predicate) {
+        localFirstPersonPredicate = predicate != null ? predicate : origin -> false;
+    }
+
+    private boolean isLocalFirstPersonView() {
+        return localFirstPersonPredicate.test(this);
+    }
+
+    public boolean isPlayingBorrowedAnim() {
+        final State state = getState();
+        return !getBorrowedAnim().isEmpty()
+                && state != State.IDLE
+                && state != State.BLOCK
+                && state != State.BARRAGE;
+    }
+
+    public static AzCommand getOrCreateBorrowedCommand(final String encoded) {
+        return BORROWED_COMMAND_CACHE.computeIfAbsent(encoded, key -> {
+            final OriginSkillCatalog.BorrowedAnimSpec spec = OriginSkillCatalog.BorrowedAnimSpec.parse(key);
+            final var behavior = (spec != null && spec.looping())
+                    ? AzPlayBehaviors.LOOP
+                    : AzPlayBehaviors.PLAY_ONCE;
+            return Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, key, behavior);
+        });
     }
 
     public int getCustomGlowRgb() {
@@ -404,12 +452,19 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
         OriginSynergy.SynergySummary summary = OriginSynergy.evaluate(newActive.values());
         MoveMapImpl<OriginEntity, State> rebuilt = new MoveMapImpl<>();
+        borrowedAnimByMove.clear();
 
         for (Map.Entry<MoveClass, OriginSkillCatalog.SkillEntry> e : newActive.entrySet()) {
             MoveClass slot = e.getKey();
             OriginSkillCatalog.SkillEntry resolved = e.getValue();
 
             AbstractMove<?, ?> copied = resolved.templateMove().copy();
+            registerBorrowedAnimsForTree(
+                    resolved.standId(),
+                    resolved.sourceEntry().getAnimState(),
+                    copied,
+                    resolved.templateMove(),
+                    resolved.sourceEntry());
             OriginSynergy.applyToMoveCopy(copied, resolved.category(), summary);
             AbstractGrabAttack.configureHitStateWithFallback(copied, State.class, State.GRAB_HIT);
             State mainState = OriginSkillCatalog.pickAnimState(slot, copied);
@@ -456,6 +511,85 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         appliedFreeBinds = freeBinds;
         appliedMaxUltimates = maxUltimates;
         appliedCatalogGeneration = OriginSkillCatalog.getCatalogGeneration();
+    }
+
+    private void registerBorrowedAnimsForTree(
+            final Identifier sourceStandId,
+            final @Nullable Enum<?> fallbackSourceState,
+            final @Nullable AbstractMove<?, ?> copied,
+            final @Nullable AbstractMove<?, ?> template,
+            final @Nullable MoveMap.Entry<?, ?> sourceEntry) {
+        if (copied == null) {
+            return;
+        }
+        final Enum<?> resolvedState = fallbackSourceState != null
+                ? fallbackSourceState
+                : (template != null ? template.getAnimation() : copied.getAnimation());
+        final OriginSkillCatalog.BorrowedAnimSpec spec =
+                OriginSkillCatalog.extractBorrowedAnim(sourceStandId, resolvedState, copied);
+        if (spec != null) {
+            final String encoded = spec.encode();
+            borrowedAnimByMove.put(copied, encoded);
+            if (copied.getOriginalMove() != null) {
+                borrowedAnimByMove.put(copied.getOriginalMove(), encoded);
+            }
+        }
+        if (copied.getFollowup() != null) {
+            final MoveMap.Entry<?, ?> childEntry = sourceEntry != null ? sourceEntry.getFollowup() : null;
+            final Enum<?> childState = childEntry != null
+                    ? childEntry.getAnimState()
+                    : (template != null && template.getFollowup() != null ? template.getFollowup().getAnimation() : null);
+            registerBorrowedAnimsForTree(
+                    sourceStandId,
+                    childState,
+                    copied.getFollowup(),
+                    template != null ? template.getFollowup() : null,
+                    childEntry);
+        }
+        if (copied.getCrouchingVariant() != null) {
+            final MoveMap.Entry<?, ?> childEntry = sourceEntry != null ? sourceEntry.getCrouchingVariant() : null;
+            final Enum<?> childState = childEntry != null
+                    ? childEntry.getAnimState()
+                    : (template != null && template.getCrouchingVariant() != null ? template.getCrouchingVariant().getAnimation() : null);
+            registerBorrowedAnimsForTree(
+                    sourceStandId,
+                    childState,
+                    copied.getCrouchingVariant(),
+                    template != null ? template.getCrouchingVariant() : null,
+                    childEntry);
+        }
+        if (copied.getAerialVariant() != null) {
+            final MoveMap.Entry<?, ?> childEntry = sourceEntry != null ? sourceEntry.getAerialVariant() : null;
+            final Enum<?> childState = childEntry != null
+                    ? childEntry.getAnimState()
+                    : (template != null && template.getAerialVariant() != null ? template.getAerialVariant().getAnimation() : null);
+            registerBorrowedAnimsForTree(
+                    sourceStandId,
+                    childState,
+                    copied.getAerialVariant(),
+                    template != null ? template.getAerialVariant() : null,
+                    childEntry);
+        }
+        if (copied.getFinisher() != null && copied.getFinisher().right() != null) {
+            final AbstractMove<?, ?> finCopied = copied.getFinisher().right();
+            final AbstractMove<?, ?> finTemplate = (template != null && template.getFinisher() != null)
+                    ? template.getFinisher().right()
+                    : null;
+            final Enum<?> finState = finTemplate != null ? finTemplate.getAnimation() : finCopied.getAnimation();
+            registerBorrowedAnimsForTree(sourceStandId, finState, finCopied, finTemplate, null);
+        }
+        if (copied instanceof AbstractGrabAttack<?, ?, ?> copiedGrab && copiedGrab.getHitMove() != null) {
+            final AbstractGrabAttack<?, ?, ?> templateGrab = (template instanceof AbstractGrabAttack<?, ?, ?> tg) ? tg : null;
+            final Enum<?> grabHitState = templateGrab != null && templateGrab.getHitState() != null
+                    ? templateGrab.getHitState().getValue()
+                    : null;
+            registerBorrowedAnimsForTree(
+                    sourceStandId,
+                    grabHitState,
+                    copiedGrab.getHitMove(),
+                    templateGrab != null ? templateGrab.getHitMove() : null,
+                    null);
+        }
     }
 
     @Override
@@ -626,7 +760,8 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                 spawnSkinSummonParticles(skin, customGlow, packedColor, pos);
             }
 
-            if (tickCount % 2 == 0) {
+            final boolean suppressCenterDust = isLocalFirstPersonView() && (getMoveStun() > 0 || blocking);
+            if (tickCount % 2 == 0 && !suppressCenterDust) {
                 DustParticleOptions auraDust = new DustParticleOptions(packedColor, 1.15f);
                 double angle = (tickCount * 0.28) % (Math.PI * 2.0);
                 double r = 0.78;
@@ -636,7 +771,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                         pos.z + Math.sin(angle) * r,
                         0.0, 0.025, 0.0);
             }
-            if (tickCount % 5 == 0) {
+            if (tickCount % 5 == 0 && !suppressCenterDust) {
                 var ambient = (skin == 4) ? ParticleTypes.SMOKE
                         : (skin == 5 ? ParticleTypes.END_ROD : ParticleTypes.REVERSE_PORTAL);
                 level().addParticle(ambient,
@@ -657,20 +792,22 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         if (tickCount % 2 != 0) {
             return;
         }
+        final boolean firstPerson = isLocalFirstPersonView();
         Vec3 fwd = getLookAngle();
         Vec3 rightVec = horizontalRight(fwd);
         Vec3 upVec = fwd.cross(rightVec).normalize();
         Vec3 shieldCenter = pos.add(fwd.scale(0.88)).add(0.0, 1.18, 0.0);
-        DustParticleOptions haloDust = new DustParticleOptions(packedColor, 1.10f);
+        DustParticleOptions haloDust = new DustParticleOptions(packedColor, firstPerson ? 0.68f : 1.10f);
+        final double radius = firstPerson ? 1.12 : 0.82;
         double spin = tickCount * 0.14;
         for (int i = 0; i < 8; i++) {
             double ang = spin + i * (Math.PI * 2.0 / 8.0);
             Vec3 p = shieldCenter
-                    .add(rightVec.scale(Math.cos(ang) * 0.82))
-                    .add(upVec.scale(Math.sin(ang) * 0.82));
+                    .add(rightVec.scale(Math.cos(ang) * radius))
+                    .add(upVec.scale(Math.sin(ang) * radius));
             level().addParticle(haloDust, p.x, p.y, p.z, fwd.x * 0.03, 0.01, fwd.z * 0.03);
         }
-        if (tickCount % 4 == 0) {
+        if (!firstPerson && tickCount % 4 == 0) {
             var core = (skin == 4) ? ParticleTypes.SMOKE
                     : (skin == 5 ? ParticleTypes.END_ROD : ParticleTypes.REVERSE_PORTAL);
             level().addParticle(core, shieldCenter.x, shieldCenter.y, shieldCenter.z, 0.0, 0.015, 0.0);
@@ -688,6 +825,27 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
         switch (getState()) {
             case BARRAGE -> {
+                if (isLocalFirstPersonView()) {
+                    DustParticleOptions peripheralStreak = new DustParticleOptions(packedColor, 0.62f);
+                    double sideSign = (tickCount % 2 == 0) ? 1.0 : -1.0;
+                    double side = sideSign * (0.95 + random.nextDouble() * 0.40);
+                    double lift = 0.55 + random.nextDouble() * 0.50;
+                    double dist = 1.05 + random.nextDouble() * 0.55;
+                    level().addParticle(peripheralStreak,
+                            pos.x + fwd.x * dist + rightVec.x * side,
+                            pos.y + lift,
+                            pos.z + fwd.z * dist + rightVec.z * side,
+                            fwd.x * 0.45, fwd.y * 0.35, fwd.z * 0.45);
+                    if (tickCount % 2 == 0) {
+                        double sSide = -sideSign * (0.90 + random.nextDouble() * 0.40);
+                        level().addParticle(spark,
+                                pos.x + fwd.x * 1.25 + rightVec.x * sSide,
+                                pos.y + 0.65 + random.nextDouble() * 0.40,
+                                pos.z + fwd.z * 1.25 + rightVec.z * sSide,
+                                fwd.x * 0.50, fwd.y * 0.35 + 0.02, fwd.z * 0.50);
+                    }
+                    break;
+                }
                 DustParticleOptions punchStreak = new DustParticleOptions(packedColor, 1.18f);
                 for (int p = 0; p < 2; p++) {
                     double side = ((p + tickCount) % 2 == 0 ? 1.0 : -1.0) * (0.45 + random.nextDouble() * 0.50);
@@ -1012,11 +1170,51 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     }
 
     @Override
+    public void setMove(final AbstractMove<?, ? super OriginEntity> move, @Nullable State animState) {
+        if (move instanceof net.arna.jcraft.common.attack.moves.shared.CounterMissMove<?> && animState == null) {
+            animState = State.COUNTER_MISS;
+        }
+        String borrowed = "";
+        if (move != null && move.getDuration() > 0 && !(move instanceof AbstractBarrageAttack<?, ?>)
+                && animState != State.IDLE && animState != State.BLOCK && animState != State.BARRAGE) {
+            String found = borrowedAnimByMove.get(move);
+            if (found == null && move.getOriginalMove() != null) {
+                found = borrowedAnimByMove.get(move.getOriginalMove());
+            }
+            if (found != null) {
+                borrowed = found;
+                if (animState == null) {
+                    animState = OriginSkillCatalog.pickAnimState(MoveClass.SPECIAL1, move);
+                }
+            }
+        }
+        setBorrowedAnim(borrowed);
+        super.setMove(move, animState);
+    }
+
+    @Override
+    public void cancelMove(final boolean offensiveCancel) {
+        setBorrowedAnim("");
+        super.cancelMove(offensiveCancel);
+    }
+
+    @Override
     public void setState(final State state) {
+        if (state == State.IDLE || state == State.BLOCK || state == State.BARRAGE) {
+            setBorrowedAnim("");
+        }
         super.setState(state);
         if (!level().isClientSide() && state == State.COUNTER) {
             playBoundSound(JSoundRegistry.ORIGIN_COUNTER.get(), 1.0f, 1.0f);
         }
+    }
+
+    @Override
+    public void setStateNoReset(final @Nullable State state) {
+        if (state == State.IDLE || state == State.BLOCK || state == State.BARRAGE) {
+            setBorrowedAnim("");
+        }
+        super.setStateNoReset(state);
     }
 
     @Override
@@ -1195,35 +1393,48 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     }
 
     public enum State implements StandAnimationState<OriginEntity> {
-        IDLE(AzCommand.create(JCraft.BASE_CONTROLLER, "idle", AzPlayBehaviors.LOOP)),
-        BLOCK(AzCommand.create(JCraft.BASE_CONTROLLER, "block", AzPlayBehaviors.LOOP)),
-        LIGHT(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "light", AzPlayBehaviors.PLAY_ONCE)),
-        HEAVY(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "heavy", AzPlayBehaviors.PLAY_ONCE)),
-        BARRAGE(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "barrage", AzPlayBehaviors.LOOP)),
-        SPECIAL1(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "special1", AzPlayBehaviors.PLAY_ONCE)),
-        SPECIAL2(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "special2", AzPlayBehaviors.PLAY_ONCE)),
-        SPECIAL3(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "special3", AzPlayBehaviors.PLAY_ONCE)),
-        UPPERCUT(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "uppercut", AzPlayBehaviors.PLAY_ONCE)),
-        COUNTER(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "counter", AzPlayBehaviors.PLAY_ONCE)),
-        COUNTER_MISS(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "counter_miss", AzPlayBehaviors.PLAY_ONCE)),
-        GRAB(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "grab", AzPlayBehaviors.PLAY_ONCE)),
-        GRAB_HIT(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "grab_hit", AzPlayBehaviors.PLAY_ONCE)),
-        ULTIMATE(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "ultimate", AzPlayBehaviors.PLAY_ONCE)),
-        LIGHT_FOLLOWUP(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "light_followup", AzPlayBehaviors.PLAY_ONCE)),
-        UTILITY(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "utility", AzPlayBehaviors.PLAY_ONCE)),
-        TIME_STOP(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "time_stop", AzPlayBehaviors.PLAY_ONCE)),
-        OVERWRITE(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "overwrite", AzPlayBehaviors.PLAY_ONCE)),
-        ITEM_TOSS_CHARGE(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "itemthrow_charge", AzPlayBehaviors.PLAY_ONCE)),
-        ITEM_TOSS(Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "itemthrow", AzPlayBehaviors.PLAY_ONCE));
+        IDLE("idle", AzCommand.create(JCraft.BASE_CONTROLLER, "idle", AzPlayBehaviors.LOOP)),
+        BLOCK("block", AzCommand.create(JCraft.BASE_CONTROLLER, "block", AzPlayBehaviors.LOOP)),
+        LIGHT("light", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "light", AzPlayBehaviors.PLAY_ONCE)),
+        HEAVY("heavy", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "heavy", AzPlayBehaviors.PLAY_ONCE)),
+        BARRAGE("barrage", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "barrage", AzPlayBehaviors.LOOP)),
+        SPECIAL1("special1", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "special1", AzPlayBehaviors.PLAY_ONCE)),
+        SPECIAL2("special2", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "special2", AzPlayBehaviors.PLAY_ONCE)),
+        SPECIAL3("special3", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "special3", AzPlayBehaviors.PLAY_ONCE)),
+        UPPERCUT("uppercut", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "uppercut", AzPlayBehaviors.PLAY_ONCE)),
+        COUNTER("counter", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "counter", AzPlayBehaviors.PLAY_ONCE)),
+        COUNTER_MISS("counter_miss", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "counter_miss", AzPlayBehaviors.PLAY_ONCE)),
+        GRAB("grab", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "grab", AzPlayBehaviors.PLAY_ONCE)),
+        GRAB_HIT("grab_hit", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "grab_hit", AzPlayBehaviors.PLAY_ONCE)),
+        ULTIMATE("ultimate", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "ultimate", AzPlayBehaviors.PLAY_ONCE)),
+        LIGHT_FOLLOWUP("light_followup", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "light_followup", AzPlayBehaviors.PLAY_ONCE)),
+        UTILITY("utility", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "utility", AzPlayBehaviors.PLAY_ONCE)),
+        TIME_STOP("time_stop", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "time_stop", AzPlayBehaviors.PLAY_ONCE)),
+        OVERWRITE("overwrite", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "overwrite", AzPlayBehaviors.PLAY_ONCE)),
+        ITEM_TOSS_CHARGE("itemthrow_charge", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "itemthrow_charge", AzPlayBehaviors.PLAY_ONCE)),
+        ITEM_TOSS("itemthrow", Attacks.createAnimationCommand(JCraft.BASE_CONTROLLER, "itemthrow", AzPlayBehaviors.PLAY_ONCE));
 
+        private final String nativeClipName;
         private final AzCommand animator;
 
-        State(final @NonNull AzCommand animator) {
+        State(final @NonNull String nativeClipName, final @NonNull AzCommand animator) {
+            this.nativeClipName = nativeClipName;
             this.animator = animator;
+        }
+
+        public String getNativeClipName() {
+            return nativeClipName;
         }
 
         @Override
         public void playAnimation(final @NonNull OriginEntity attacker) {
+            if (this != IDLE && this != BLOCK && this != BARRAGE) {
+                final String borrowed = attacker.getBorrowedAnim();
+                if (!borrowed.isEmpty()) {
+                    OriginEntity.getOrCreateBorrowedCommand(borrowed).sendForEntity(attacker);
+                    return;
+                }
+            }
             animator.sendForEntity(attacker);
         }
     }
