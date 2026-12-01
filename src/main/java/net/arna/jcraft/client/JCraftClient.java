@@ -136,6 +136,7 @@ public class JCraftClient {
         net.arna.jcraft.api.misc.ConditionalFlightHandler.setClientTimestopChecker(net.arna.jcraft.client.util.JClientUtils::isUserOfActiveTimestop);
         dev.architectury.event.events.client.ClientTickEvent.CLIENT_POST.register(client -> {
             net.arna.jcraft.api.misc.ConditionalFlightHandler.tickClientPlayer(client.player);
+            net.arna.jcraft.client.gui.screen.origin.OriginPendingLoadoutManager.tick(client);
             if (!client.hasSingleplayerServer()) {
                 net.arna.jcraft.common.network.s2c.TimeAccelStatePacket.tickClient();
             }

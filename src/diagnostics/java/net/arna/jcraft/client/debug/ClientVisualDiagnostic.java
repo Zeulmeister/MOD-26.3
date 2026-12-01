@@ -27,6 +27,8 @@ import net.arna.jcraft.client.rendering.handler.JPostEffectManager;
 import net.arna.jcraft.client.rendering.handler.MandomRewindShaderHandler;
 import net.arna.jcraft.client.rendering.handler.ZaWarudoShaderHandler;
 import net.arna.jcraft.client.rendering.skybox.SkyBoxManager;
+import net.arna.jcraft.common.attack.moves.shared.TimeSkipMove;
+import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.entity.spec.BrawlerSpecUser;
 import net.arna.jcraft.common.entity.stand.MadeInHeavenEntity;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
@@ -35,6 +37,8 @@ import net.arna.jcraft.common.gravity.api.GravityChangerAPI;
 import net.arna.jcraft.common.gravity.util.Gravity;
 import net.arna.jcraft.common.network.c2s.OriginLoadoutPacket;
 import net.arna.jcraft.common.stand.OriginProfile;
+import net.arna.jcraft.common.tickable.Timestops;
+import net.arna.jcraft.common.util.CooldownType;
 import net.arna.jcraft.common.util.JUtils;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
 import net.fabricmc.api.EnvType;
@@ -96,6 +100,7 @@ public final class ClientVisualDiagnostic {
     private static int totalTicks = 0;
     private static boolean finished = false;
     private static UUID dummyId = null;
+    private static UUID barrageTargetId = null;
 
     private static final List<String> failures = new ArrayList<>();
     private static int checksPassed = 0;
@@ -1074,8 +1079,19 @@ public final class ClientVisualDiagnostic {
                 capture(client, "22_origin_showcase_barrage_wings.png");
                 final IntegratedServer srv = client.getSingleplayerServer();
                 srv.execute(() -> {
+                    ServerLevel overworld = srv.getLevel(Level.OVERWORLD);
                     ServerPlayer sp = getServerPlayer(srv);
                     if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
+                        if (overworld != null) {
+                            overworld.setBlockAndUpdate(new BlockPos(0, 112, 5), Blocks.QUARTZ_BLOCK.defaultBlockState());
+                            Husk mobTarget = new Husk(EntityTypes.HUSK, overworld);
+                            mobTarget.setNoAi(true);
+                            mobTarget.setPos(0.5, 113.0, 5.5);
+                            mobTarget.setYRot(180.0f);
+                            mobTarget.setYHeadRot(180.0f);
+                            overworld.addFreshEntity(mobTarget);
+                            barrageTargetId = mobTarget.getUUID();
+                        }
                         JComponentPlatformUtils.getCooldowns(sp).clear();
                         origin.setMoveStun(0);
                         origin.initMove(MoveClass.BARRAGE);
@@ -1086,15 +1102,32 @@ public final class ClientVisualDiagnostic {
                 waitTicks = 5;
             }
             case 3831 -> {
-                final boolean translucentFpBarrage = JUtils.getStand(client.player) instanceof OriginEntity o
-                        && o.getMoveStun() > 0
-                        && o.getState() == OriginEntity.State.BARRAGE
-                        && net.arna.jcraft.client.renderer.entity.stands.OriginRenderer.getEffectiveAlpha(o, 0.0f) <= 0.40f;
-                assertTrue(translucentFpBarrage,
-                        "Origin Barrage is translucent in first-person combat (alpha <= 0.40 matching Star Platinum)");
+                final boolean vividSideFpBarrage = JUtils.getStand(client.player) instanceof OriginEntity o
+                        && net.arna.jcraft.client.renderer.entity.stands.OriginRenderer.isLocalFirstPersonBarrage(o)
+                        && net.arna.jcraft.client.renderer.entity.stands.OriginRenderer.getEffectiveAlpha(o, 0.0f) >= 0.50f;
+                assertTrue(vividSideFpBarrage,
+                        "Origin Barrage enters first-person side-fists mode with vivid side arms while hiding torso/rings");
                 capture(client, "25_origin_first_person_barrage.png");
+                client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                phase = 3832;
+                waitTicks = 3;
+            }
+            case 3832 -> {
+                assertTrue(JUtils.getStand(client.player) instanceof OriginEntity o
+                                && o.getMoveStun() > 0 && o.getState() == OriginEntity.State.BARRAGE
+                                && !net.arna.jcraft.client.renderer.entity.stands.OriginRenderer.isLocalFirstPerson(o),
+                        "Origin Barrage keeps full third-person model outside first-person camera");
+                capture(client, "26_origin_third_person_barrage.png");
                 final IntegratedServer srv = client.getSingleplayerServer();
                 srv.execute(() -> {
+                    ServerLevel overworld = srv.getLevel(Level.OVERWORLD);
+                    if (overworld != null && barrageTargetId != null) {
+                        var target = overworld.getEntity(barrageTargetId);
+                        if (target != null) {
+                            target.discard();
+                        }
+                        barrageTargetId = null;
+                    }
                     ServerPlayer sp = getServerPlayer(srv);
                     if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
                         JComponentPlatformUtils.getCooldowns(sp).clear();
@@ -1129,6 +1162,91 @@ public final class ClientVisualDiagnostic {
                                 && (o.getState() == OriginEntity.State.TIME_STOP || o.getState() == OriginEntity.State.ULTIMATE),
                         "Origin showcase Ultimate/Time Stop active with core pull & runic circle");
                 capture(client, "24_origin_showcase_ultimate.png");
+                final IntegratedServer srv = client.getSingleplayerServer();
+                srv.execute(() -> {
+                    ServerPlayer sp = getServerPlayer(srv);
+                    if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
+                        if (origin.getTsTime() > 0 || Timestops.isUserOfActiveTimestop(sp)) {
+                            origin.resumeTimeEarly();
+                        }
+                        origin.setMoveStun(0);
+                        JComponentPlatformUtils.getCooldowns(sp).clear();
+                    }
+                });
+                phase = 386;
+                waitTicks = 5;
+            }
+            case 386 -> {
+                final IntegratedServer srv = client.getSingleplayerServer();
+                srv.execute(() -> {
+                    ServerPlayer sp = getServerPlayer(srv);
+                    if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
+                        JComponentPlatformUtils.getCooldowns(sp).clear();
+                        origin.setMoveStun(0);
+                        boolean warped = origin.initMove(MoveClass.UTILITY);
+                        assertTrue(warped, "Origin Abyssal Warp initiated for immediate Time Stop chaining test");
+                    }
+                });
+                phase = 387;
+                waitTicks = 4;
+            }
+            case 387 -> {
+                final IntegratedServer srv = client.getSingleplayerServer();
+                srv.execute(() -> {
+                    ServerPlayer sp = getServerPlayer(srv);
+                    if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
+                        var cds = JComponentPlatformUtils.getCooldowns(sp);
+                        int ultCdAfterWarp = cds.getCooldown(CooldownType.STAND_ULTIMATE);
+                        assertTrue(ultCdAfterWarp == 0,
+                                "Origin Abyssal Warp leaves STAND_ULTIMATE at 0 cooldown (actual=" + ultCdAfterWarp + ")");
+                        origin.setMoveStun(0);
+                        boolean ultStarted = origin.initMove(MoveClass.ULTIMATE);
+                        assertTrue(ultStarted, "Origin Sovereign Decree initiated immediately after Abyssal Warp");
+                    }
+                });
+                phase = 388;
+                waitTicks = 26;
+            }
+            case 388 -> {
+                final IntegratedServer srv = client.getSingleplayerServer();
+                srv.execute(() -> {
+                    ServerPlayer sp = getServerPlayer(srv);
+                    if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
+                        assertTrue(Timestops.isUserOfActiveTimestop(sp) && origin.getTsTime() > 0,
+                                "Origin Time Stop activated immediately after Abyssal Warp");
+                        origin.resumeTimeEarly();
+                        int prevConfigured = JServerConfig.ORIGIN_TIME_STOP_DURATION.getValue();
+                        try {
+                            JServerConfig.ORIGIN_TIME_STOP_DURATION.setValue(160);
+                            JComponentPlatformUtils.getCooldowns(sp).clear();
+                            origin.setMoveStun(0);
+                            origin.setTsTime(0);
+                            boolean initiatedCustom = origin.initMove(MoveClass.ULTIMATE);
+                            assertTrue(initiatedCustom, "Origin Time Stop initiated with configured duration=160");
+                        } catch (Exception e) {
+                            failures.add("Failed to test ORIGIN_TIME_STOP_DURATION override: " + e.getMessage());
+                            JServerConfig.ORIGIN_TIME_STOP_DURATION.setValue(prevConfigured);
+                        }
+                    }
+                });
+                phase = 389;
+                waitTicks = 26;
+            }
+            case 389 -> {
+                final IntegratedServer srv = client.getSingleplayerServer();
+                srv.execute(() -> {
+                    ServerPlayer sp = getServerPlayer(srv);
+                    if (sp != null && JUtils.getStand(sp) instanceof OriginEntity origin) {
+                        int tsTime = origin.getTsTime();
+                        assertTrue(tsTime > 100 && tsTime <= 160,
+                                "Origin Time Stop respects JServerConfig.ORIGIN_TIME_STOP_DURATION=160 (tsTime=" + tsTime + ")");
+                        origin.resumeTimeEarly();
+                    }
+                    JServerConfig.ORIGIN_TIME_STOP_DURATION.setValue(100);
+                    var otherTimeSkip = new TimeSkipMove<>(180, 10.0);
+                    assertTrue(otherTimeSkip.isApplyUltCooldownLock(),
+                            "Non-Origin TimeSkipMove retains the 3s ultimate cooldown lock");
+                });
                 phase = 39;
                 waitTicks = 4;
             }

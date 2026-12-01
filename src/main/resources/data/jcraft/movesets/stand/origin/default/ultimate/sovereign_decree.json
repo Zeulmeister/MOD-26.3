@@ -21,7 +21,7 @@
         "translate": "move.jcraft.origin.default.ultimate.name"
       }
     },
-    "time_stop_duration": 100,
+    "time_stop_duration": "jcraft:origin_time_stop_duration",
     "windup": 24
   }
 }

@@ -231,7 +231,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             );
 
     public static final TimeStopMove<OriginEntity> ULTIMATE = new TimeStopMove<OriginEntity>(
-            900, 24, 34, Either.left(100))
+            900, 24, 34, Either.right(JServerConfig.ORIGIN_TIME_STOP_DURATION))
             .withSound(JSoundRegistry.ORIGIN_ULT)
             .withInfo(
                     Component.translatable("move.jcraft.origin.default.ultimate.name"),
@@ -240,6 +240,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
     public static final TimeSkipMove<OriginEntity> UTILITY = new TimeSkipMove<OriginEntity>(
             180, 14.0, 2, 2, 1.5f)
+            .withoutUltCooldownLock()
             .withSound(JSoundRegistry.TIME_SKIP)
             .withInfo(
                     Component.translatable("move.jcraft.origin.default.utility.name"),

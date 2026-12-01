@@ -2732,20 +2732,22 @@ public final class JCraft263ValidationTest {
         assertTrue(methodCallsName(handLayerCn, "itemStackForBone", "isEmpty"),
                 "HandItemsRenderLayer.itemStackForBone must return null for ItemStack.EMPTY");
 
-        // 2. Origin first-person barrage & combat visibility
+        // 2. Origin first-person barrage & combat visibility (AzureLib boneRenderOverride + renderRecursively)
         ClassNode originRendererCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/stands/OriginRenderer.class");
         assertTrue(originRendererCn.methods.stream().anyMatch(m -> "isLocalFirstPerson".equals(m.name))
                         && originRendererCn.methods.stream().anyMatch(m -> "isLocalFirstPersonBarrage".equals(m.name)),
                 "OriginRenderer must expose isLocalFirstPerson and isLocalFirstPersonBarrage helpers");
         ClassNode originModelRendererCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/stands/OriginRenderer$OriginModelRenderer.class");
-        assertTrue(methodCallsName(originModelRendererCn, "renderCubesOfBone", "isLocalFirstPersonBarrage"),
-                "OriginRenderer$OriginModelRenderer.renderCubesOfBone must suppress obstructive bones in first-person barrage");
+        assertTrue(methodCallsName(originModelRendererCn, "boneRenderOverride", "isLocalFirstPersonBarrage")
+                        && methodCallsName(originModelRendererCn, "renderRecursively", "isLocalFirstPersonBarrage"),
+                "OriginRenderer$OriginModelRenderer must suppress obstructive bones via boneRenderOverride and handle phantom alpha in renderRecursively");
         ClassNode originEntityCn = readClassNode(cl, "net/arna/jcraft/common/entity/stand/OriginEntity.class");
         assertTrue(originEntityCn.methods.stream().anyMatch(m -> "setLocalFirstPersonPredicate".equals(m.name)),
                 "OriginEntity must declare setLocalFirstPersonPredicate for server-safe first-person particle filtering");
         ClassNode clientInitCn = readClassNode(cl, "net/arna/jcraft/client/JCraftClient.class");
-        assertTrue(methodCallsName(clientInitCn, "init", "setLocalFirstPersonPredicate"),
-                "JCraftClient.init must register OriginEntity's local first-person predicate");
+        assertTrue(methodCallsName(clientInitCn, "init", "setLocalFirstPersonPredicate")
+                        && anyMethodCallsName(clientInitCn, "tick"),
+                "JCraftClient.init must register OriginEntity's local first-person predicate and OriginPendingLoadoutManager");
 
         // 3. Ability HUD real cooldown resolution & 9th TOSS slot for Origin
         ClassNode hudCn = readClassNode(cl, "net/arna/jcraft/client/gui/hud/JCraftAbilityHud.class");
@@ -2791,5 +2793,60 @@ public final class JCraft263ValidationTest {
         assertEquals(5, specReqs.size(), "obtain_all_specs must require all 5 obtainable Specs");
         assertTrue(specCriteria.has("has_ranger"),
                 "obtain_all_specs must include ranger");
+
+        // 6. Origin Timestop Config, Abyssal Warp Ult Unlock, and Arsenal Pending Queue
+        ClassNode serverCfgCn = readClassNode(cl, "net/arna/jcraft/common/config/JServerConfig.class");
+        assertTrue(serverCfgCn.fields.stream().anyMatch(f -> "ORIGIN_TIME_STOP_DURATION".equals(f.name)),
+                "JServerConfig must declare ORIGIN_TIME_STOP_DURATION");
+        var cfgClinit = serverCfgCn.methods.stream().filter(m -> "<clinit>".equals(m.name)).findFirst().orElseThrow();
+        int prevInt = -1, prevPrevInt = -1;
+        Integer originTsDefault = null, originTsMin = null;
+        for (var insn = cfgClinit.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn.getOpcode() == org.objectweb.asm.Opcodes.ICONST_0) {
+                prevPrevInt = prevInt;
+                prevInt = 0;
+            } else if (insn instanceof org.objectweb.asm.tree.IntInsnNode iin && iin.getOpcode() == org.objectweb.asm.Opcodes.BIPUSH) {
+                prevPrevInt = prevInt;
+                prevInt = iin.operand;
+            } else if (insn instanceof org.objectweb.asm.tree.FieldInsnNode fi
+                    && fi.getOpcode() == org.objectweb.asm.Opcodes.PUTSTATIC
+                    && "ORIGIN_TIME_STOP_DURATION".equals(fi.name)) {
+                originTsDefault = prevPrevInt;
+                originTsMin = prevInt;
+            }
+        }
+        assertEquals(Integer.valueOf(100), originTsDefault, "ORIGIN_TIME_STOP_DURATION bytecode default must be 100 ticks (5s)");
+        assertEquals(Integer.valueOf(0), originTsMin, "ORIGIN_TIME_STOP_DURATION bytecode min must be 0");
+
+        JsonObject originUltJson = JsonParser.parseString(
+                Files.readString(RESOURCES_ROOT.resolve("data/jcraft/movesets/stand/origin/default/ultimate/sovereign_decree.json"), StandardCharsets.UTF_8))
+                .getAsJsonObject().getAsJsonObject("move");
+        assertEquals("jcraft:origin_time_stop_duration", originUltJson.get("time_stop_duration").getAsString(),
+                "sovereign_decree.json must reference jcraft:origin_time_stop_duration");
+
+        JsonObject abyssalWarpJson = JsonParser.parseString(
+                Files.readString(RESOURCES_ROOT.resolve("data/jcraft/movesets/stand/origin/default/utility/abyssal_warp.json"), StandardCharsets.UTF_8))
+                .getAsJsonObject().getAsJsonObject("move");
+        assertFalse(abyssalWarpJson.get("apply_ult_cooldown_lock").getAsBoolean(),
+                "Origin abyssal_warp.json must disable apply_ult_cooldown_lock");
+        var defaultTimeSkip = new net.arna.jcraft.common.attack.moves.shared.TimeSkipMove<>(180, 10.0);
+        assertTrue(defaultTimeSkip.isApplyUltCooldownLock(),
+                "Non-Origin TimeSkipMove instances must preserve the 3s ultimate cooldown lock by default");
+
+        for (String langPath : List.of("assets/jcraft/lang/en_us.json", "assets/jcraft/lang/pt_br.json")) {
+            JsonObject langObj = JsonParser.parseString(
+                    Files.readString(RESOURCES_ROOT.resolve(langPath), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertTrue(langObj.has("jcraft.serverconfig.option.origin_time_stop_duration")
+                            && langObj.has("jcraft.serverconfig.option.origin_time_stop_duration.tooltip")
+                            && langObj.has("jcraft.origin.arsenal.locked_cooldown_detail")
+                            && langObj.has("jcraft.origin.arsenal.pending_status")
+                            && langObj.has("jcraft.origin.arsenal.pending_applied"),
+                    langPath + " must contain Origin timestop config & Arsenal queue translations");
+        }
+
+        assertTrue(cl.getResource("net/arna/jcraft/client/gui/screen/origin/OriginPendingLoadoutManager.class") != null,
+                "OriginPendingLoadoutManager.class must exist");
+        assertTrue(anyMethodReferencesOwnerOrField(clientInitCn, null, "OriginPendingLoadoutManager"),
+                "JCraftClient must tick OriginPendingLoadoutManager");
     }
 }

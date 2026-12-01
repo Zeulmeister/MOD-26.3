@@ -62,7 +62,7 @@ public class OriginGlowLayer extends AbstractRenderLayer<OriginEntity> {
             b = Math.min(1.0f, aura.z() * 0.96f + 0.06f);
             alpha = 0.95f;
         }
-        final float fpGlowMult = OriginRenderer.isLocalFirstPersonBarrage(stand) ? 0.55f : 1.0f;
+        final float fpGlowMult = OriginRenderer.isLocalFirstPersonBarrage(stand) ? 0.80f : 1.0f;
         JAzRenderAccess.setRenderColorRgb(pc, r, g, b);
         JAzRenderAccess.setAlpha(pc, Mth.clamp(alpha * standAlpha * fpGlowMult, 0.0f, 1.0f));
         pc.rendererPipeline().reRender(pc);

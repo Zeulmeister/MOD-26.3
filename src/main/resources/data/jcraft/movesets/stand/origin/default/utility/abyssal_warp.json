@@ -22,6 +22,7 @@
         "translate": "move.jcraft.origin.default.utility.name"
       }
     },
+    "apply_ult_cooldown_lock": false,
     "move_distance": 1.0,
     "particles": true,
     "range": 14.0,

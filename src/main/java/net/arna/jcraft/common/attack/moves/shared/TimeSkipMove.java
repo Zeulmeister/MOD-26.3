@@ -42,6 +42,7 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
     private final List<Supplier<SoundEvent>> sounds = new ArrayList<>();
     private final double range;
     private boolean particles = false;
+    private boolean applyUltCooldownLock = true;
 
     public TimeSkipMove(final int cooldown, final double range, final int windup, final int duration, final float distance) {
         super(cooldown, windup, duration, distance);
@@ -77,6 +78,15 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
         return this;
     }
 
+    public TimeSkipMove<A> withUltCooldownLock(boolean applyUltCooldownLock) {
+        this.applyUltCooldownLock = applyUltCooldownLock;
+        return this;
+    }
+
+    public TimeSkipMove<A> withoutUltCooldownLock() {
+        return withUltCooldownLock(false);
+    }
+
     @Override
     public @NonNull MoveType<TimeSkipMove<A>> getMoveType() {
         return Type.INSTANCE.cast();
@@ -101,7 +111,7 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
 
     @Override
     public @NonNull Set<LivingEntity> perform(final A attacker, final LivingEntity user) {
-        doTimeSkip(attacker, user, range, getSounds().stream().map(Supplier::get).toList());
+        doTimeSkip(attacker, user, range, getSounds().stream().map(Supplier::get).toList(), applyUltCooldownLock);
 
         return Set.of();
     }
@@ -144,6 +154,10 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
     }
 
     public static void doTimeSkip(final IAttacker<?, ?> attacker, final LivingEntity user, double range, final List<SoundEvent> sounds) {
+        doTimeSkip(attacker, user, range, sounds, true);
+    }
+
+    public static void doTimeSkip(final IAttacker<?, ?> attacker, final LivingEntity user, double range, final List<SoundEvent> sounds, final boolean applyUltCooldownLock) {
         final LivingEntity actor = attacker.isRemote() ? attacker.getBaseEntity() : user;
         final boolean hasVehicle = !attacker.isRemote() && actor.isPassenger();
 
@@ -176,9 +190,11 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
         }
 
         // 3s minimum ult cooldown
-        final CommonCooldownsComponent cooldowns = JComponentPlatformUtils.getCooldowns(user);
-        if (cooldowns.getCooldown(CooldownType.STAND_ULTIMATE) < 60) {
-            cooldowns.setCooldown(CooldownType.STAND_ULTIMATE, 60);
+        if (applyUltCooldownLock) {
+            final CommonCooldownsComponent cooldowns = JComponentPlatformUtils.getCooldowns(user);
+            if (cooldowns.getCooldown(CooldownType.STAND_ULTIMATE) < 60) {
+                cooldowns.setCooldown(CooldownType.STAND_ULTIMATE, 60);
+            }
         }
 
         if (hasVehicle) {
@@ -212,7 +228,8 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
     public @NonNull TimeSkipMove<A> copy() {
         return copyExtras(new TimeSkipMove<A>(getCooldown(), range, getWindup(), getDuration(), getMoveDistance())
                 .withParticles(particles)
-                .withSounds(sounds));
+                .withSounds(sounds)
+                .withUltCooldownLock(applyUltCooldownLock));
     }
 
     public static class Type extends AbstractMove.Type<TimeSkipMove<?>> {
@@ -226,10 +243,14 @@ public final class TimeSkipMove<A extends IAttacker<? extends A, ?>> extends Abs
                             moveDistance(),
                             Codec.DOUBLE.fieldOf("range").forGetter(TimeSkipMove::getRange),
                             Codec.BOOL.optionalFieldOf("particles", false).forGetter(TimeSkipMove::isParticles),
-                            JCodecUtils.SOUND_EVENT_SUPPLIER_CODEC.listOf().optionalFieldOf("sounds", List.of()).forGetter(TimeSkipMove::getSounds))
+                            JCodecUtils.SOUND_EVENT_SUPPLIER_CODEC.listOf().optionalFieldOf("sounds", List.of()).forGetter(TimeSkipMove::getSounds),
+                            Codec.BOOL.optionalFieldOf("apply_ult_cooldown_lock", true).forGetter(TimeSkipMove::isApplyUltCooldownLock))
                     .apply(instance, applyExtras(
-                            (cooldown, windup, duration, moveDistance, distance, particles, sounds) ->
-                                    new TimeSkipMove<>(cooldown, distance, windup, duration, moveDistance).withParticles(particles).withSounds(sounds)));
+                            (cooldown, windup, duration, moveDistance, distance, particles, sounds, applyUltLock) ->
+                                    new TimeSkipMove<>(cooldown, distance, windup, duration, moveDistance)
+                                            .withParticles(particles)
+                                            .withSounds(sounds)
+                                            .withUltCooldownLock(applyUltLock)));
         }
     }
 }

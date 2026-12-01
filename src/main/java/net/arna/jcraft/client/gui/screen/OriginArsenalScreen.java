@@ -12,6 +12,7 @@ import net.arna.jcraft.client.gui.hud.JCraftAbilityHud;
 import net.arna.jcraft.client.gui.screen.origin.OriginArsenalUi;
 import net.arna.jcraft.client.gui.screen.origin.OriginArsenalUi.ChromaBar;
 import net.arna.jcraft.client.gui.screen.origin.OriginArsenalUi.PillRect;
+import net.arna.jcraft.client.gui.screen.origin.OriginPendingLoadoutManager;
 import net.arna.jcraft.client.gui.screen.origin.OriginProfilesTabView;
 import net.arna.jcraft.client.gui.screen.origin.OriginSkillsTabView;
 import net.arna.jcraft.client.gui.screen.origin.OriginStudioTabView;
@@ -165,6 +166,10 @@ public class OriginArsenalScreen extends Screen {
             for (MoveClass slot : MoveClass.values()) {
                 localLoadout.put(slot, OriginSkillCatalog.getDefaultId(slot));
             }
+        }
+        Map<MoveClass, String> pendingPreview = OriginPendingLoadoutManager.getPendingLoadoutPreview();
+        if (pendingPreview != null) {
+            localLoadout.putAll(pendingPreview);
         }
         recomputeSynergies();
     }
@@ -721,23 +726,13 @@ public class OriginArsenalScreen extends Screen {
         playUiClick();
     }
 
+    private @Nullable OriginPendingLoadoutManager.LockInfo getClientLockInfo() {
+        return OriginPendingLoadoutManager.getDetailedLockStatus(Minecraft.getInstance().player);
+    }
+
     private @Nullable String getClientLoadoutLockReason() {
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null || player.isCreative()) {
-            return null;
-        }
-        if (JUtils.getStand(player) instanceof OriginEntity origin
-                && (origin.getMoveStun() > 0 || origin.getTETime() > 0 || origin.getAccelTime() > 0 || origin.getFlightTime() > 0)) {
-            return Component.translatable("jcraft.origin.arsenal.locked_busy").getString();
-        }
-        CommonCooldownsComponent cds = JComponentPlatformUtils.getCooldowns(player);
-        for (CooldownType ct : CooldownType.values()) {
-            if ((ct.getCategory() == CooldownType.Category.STAND || ct == CooldownType.UTILITY)
-                    && cds.getCooldown(ct) > 0) {
-                return Component.translatable("jcraft.origin.arsenal.locked_cooldown").getString();
-            }
-        }
-        return null;
+        OriginPendingLoadoutManager.LockInfo info = getClientLockInfo();
+        return info != null ? info.detailMessage() : null;
     }
 
     private void copyBuildCode() {
@@ -754,12 +749,7 @@ public class OriginArsenalScreen extends Screen {
     }
 
     private void pasteBuildCode() {
-        String lock = getClientLoadoutLockReason();
-        if (lock != null) {
-            showStatus("⚠ " + lock);
-            playUiClick();
-            return;
-        }
+        OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         String clip = Minecraft.getInstance().keyboardHandler.getClipboard();
         OriginProfile decoded = OriginProfile.decodeBuildCode(clip);
         if (decoded == null) {
@@ -776,23 +766,33 @@ public class OriginArsenalScreen extends Screen {
             localLoadout.put(e.getKey(), e.getValue().id());
             cleanMap.put(e.getKey(), e.getValue().id());
         }
-        LocalPlayer player = Minecraft.getInstance().player;
         int skinCount = JStandTypeRegistry.ORIGIN.get().getData().getInfo().getSkinCount();
         int safeSkin = Mth.clamp(decoded.skin(), 0, Math.max(0, skinCount - 1));
+        OriginProfile cleanProfile = new OriginProfile("Imported Build", cleanMap, safeSkin, decoded.customGlowRgb());
+        applyRgbFields(decoded.customGlowRgb());
+        recomputeSynergies();
+        if (lock != null) {
+            String label = Component.translatable("jcraft.origin.profile.code_imported").getString();
+            OriginPendingLoadoutManager.queueImportBuild(cleanProfile, label);
+            playUiClick();
+            showStatus("⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", label, lock.shortWaitLabel()).getString());
+            return;
+        }
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player != null) {
             CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
             comp.setOriginLoadout(cleanMap);
             comp.setOriginGlowRgb(decoded.customGlowRgb());
             comp.setSkin(safeSkin);
+            lastSeenLoadoutVersion = comp.getOriginLoadoutVersion();
             if (JUtils.getStand(player) instanceof OriginEntity origin) {
                 origin.setSkin(safeSkin);
                 origin.rebuildLoadoutFromUser(comp);
             }
         }
-        applyRgbFields(decoded.customGlowRgb());
-        recomputeSynergies();
         updateSkinButtonLabel();
-        OriginLoadoutPacket.sendImportBuild(new OriginProfile("Imported Build", cleanMap, safeSkin, decoded.customGlowRgb()));
+        OriginLoadoutPacket.sendImportBuild(cleanProfile);
+        OriginPendingLoadoutManager.clear();
         playBindSound();
         showStatus("✓ " + Component.translatable("jcraft.origin.profile.code_imported").getString());
     }
@@ -829,12 +829,7 @@ public class OriginArsenalScreen extends Screen {
     }
 
     private void loadProfile(int slotIdx) {
-        String lock = getClientLoadoutLockReason();
-        if (lock != null) {
-            showStatus("⚠ " + lock);
-            playUiClick();
-            return;
-        }
+        OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) {
             return;
@@ -854,19 +849,27 @@ public class OriginArsenalScreen extends Screen {
             localLoadout.put(e.getKey(), e.getValue().id());
             cleanMap.put(e.getKey(), e.getValue().id());
         }
+        applyRgbFields(prof.customGlowRgb());
+        recomputeSynergies();
+        if (lock != null) {
+            OriginPendingLoadoutManager.queueLoadProfile(slotIdx, prof.name(), cleanMap);
+            playUiClick();
+            showStatus("⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", prof.name(), lock.shortWaitLabel()).getString());
+            return;
+        }
         comp.setOriginLoadout(cleanMap);
         comp.setOriginGlowRgb(prof.customGlowRgb());
         int skinCount = JStandTypeRegistry.ORIGIN.get().getData().getInfo().getSkinCount();
         int safeSkin = Mth.clamp(prof.skin(), 0, Math.max(0, skinCount - 1));
         comp.setSkin(safeSkin);
+        lastSeenLoadoutVersion = comp.getOriginLoadoutVersion();
         if (JUtils.getStand(player) instanceof OriginEntity origin) {
             origin.setSkin(safeSkin);
             origin.rebuildLoadoutFromUser(comp);
         }
-        applyRgbFields(comp.getOriginGlowRgb());
-        recomputeSynergies();
         updateSkinButtonLabel();
         OriginLoadoutPacket.sendLoadProfile(slotIdx);
+        OriginPendingLoadoutManager.clear();
         playBindSound();
         showStatus("✓ " + Component.translatable("jcraft.origin.profile.loaded", prof.name()).getString());
     }
@@ -931,12 +934,7 @@ public class OriginArsenalScreen extends Screen {
     }
 
     private void applyPreset(OriginSkillCatalog.LoadoutPreset preset) {
-        String lock = getClientLoadoutLockReason();
-        if (lock != null) {
-            showStatus("⚠ " + lock);
-            playUiClick();
-            return;
-        }
+        OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
         int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
         EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> sanitized =
@@ -946,38 +944,42 @@ public class OriginArsenalScreen extends Screen {
             localLoadout.put(e.getKey(), e.getValue().id());
             nextMap.put(e.getKey(), e.getValue().id());
         }
-        syncClientPlayerOptimistically(nextMap, false, null, null);
         recomputeSynergies();
+        String presetLabel = Component.translatable(preset.titleKey()).getString();
+        if (lock != null) {
+            OriginPendingLoadoutManager.queueApplyPreset(preset.id(), presetLabel, nextMap);
+            playUiClick();
+            showStatus("⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", presetLabel, lock.shortWaitLabel()).getString());
+            return;
+        }
+        syncClientPlayerOptimistically(nextMap, false, null, null);
         OriginLoadoutPacket.sendApplyPreset(preset.id());
+        OriginPendingLoadoutManager.clear();
         playBindSound();
-        showStatus("✓ " + Component.translatable("jcraft.origin.arsenal.preset_applied",
-                Component.translatable(preset.titleKey())).getString());
+        showStatus("✓ " + Component.translatable("jcraft.origin.arsenal.preset_applied", presetLabel).getString());
     }
 
     private void resetDefault() {
-        String lock = getClientLoadoutLockReason();
-        if (lock != null) {
-            showStatus("⚠ " + lock);
-            playUiClick();
-            return;
-        }
+        OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         for (MoveClass slot : MoveClass.values()) {
             localLoadout.put(slot, OriginSkillCatalog.getDefaultId(slot));
         }
-        syncClientPlayerOptimistically(null, true, null, null);
         recomputeSynergies();
+        String resetLabel = Component.translatable("jcraft.origin.arsenal.reset").getString();
+        if (lock != null) {
+            OriginPendingLoadoutManager.queueResetDefault(resetLabel);
+            playUiClick();
+            showStatus("⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", resetLabel, lock.shortWaitLabel()).getString());
+            return;
+        }
+        syncClientPlayerOptimistically(null, true, null, null);
         OriginLoadoutPacket.sendResetDefault();
+        OriginPendingLoadoutManager.clear();
         playBindSound();
         showStatus("✓ " + Component.translatable("jcraft.origin.arsenal.reset_done").getString());
     }
 
     private void resetSingleSlot(MoveClass slot) {
-        String lock = getClientLoadoutLockReason();
-        if (lock != null) {
-            showStatus("⚠ " + lock);
-            playUiClick();
-            return;
-        }
         selectedSlot = slot;
         OriginSkillCatalog.SkillEntry defEntry = OriginSkillCatalog.getById(OriginSkillCatalog.getDefaultId(slot));
         if (defEntry != null) {
@@ -986,12 +988,7 @@ public class OriginArsenalScreen extends Screen {
     }
 
     private void assignSkillToSelectedSlot(OriginSkillCatalog.SkillEntry entry) {
-        String lock = getClientLoadoutLockReason();
-        if (lock != null) {
-            showStatus("⚠ " + lock);
-            playUiClick();
-            return;
-        }
+        OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
         int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
 
@@ -1005,9 +1002,17 @@ public class OriginArsenalScreen extends Screen {
             localLoadout.put(prevOwner, replacementForPrev);
             localLoadout.put(selectedSlot, entry.id());
             EnumMap<MoveClass, String> copyMap = new EnumMap<>(localLoadout);
-            syncClientPlayerOptimistically(copyMap, false, null, null);
             recomputeSynergies();
+            if (lock != null) {
+                String label = "[" + selectedSlot.getFriendlyName().getString() + "] " + entry.templateMove().getName().getString();
+                OriginPendingLoadoutManager.queueSyncAll(copyMap, label);
+                playUiClick();
+                showStatus("⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", label, lock.shortWaitLabel()).getString());
+                return;
+            }
+            syncClientPlayerOptimistically(copyMap, false, null, null);
             OriginLoadoutPacket.sendSetSlot(selectedSlot, entry.id());
+            OriginPendingLoadoutManager.clear();
             playBindSound();
             showStatus("⇄ " + selectedSlot.getFriendlyName().getString()
                     + " ⇄ " + prevOwner.getFriendlyName().getString()
@@ -1022,9 +1027,17 @@ public class OriginArsenalScreen extends Screen {
             return;
         }
         localLoadout.put(selectedSlot, entry.id());
-        syncClientPlayerOptimistically(null, false, selectedSlot, entry.id());
         recomputeSynergies();
+        if (lock != null) {
+            String label = "[" + selectedSlot.getFriendlyName().getString() + "] " + entry.templateMove().getName().getString();
+            OriginPendingLoadoutManager.queueSyncAll(localLoadout, label);
+            playUiClick();
+            showStatus("⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", label, lock.shortWaitLabel()).getString());
+            return;
+        }
+        syncClientPlayerOptimistically(null, false, selectedSlot, entry.id());
         OriginLoadoutPacket.sendSetSlot(selectedSlot, entry.id());
+        OriginPendingLoadoutManager.clear();
         playBindSound();
         showStatus("✓ " + selectedSlot.getFriendlyName().getString()
                 + " ➜ " + entry.standType().getData().getInfo().getName().getString()
@@ -1468,8 +1481,26 @@ public class OriginArsenalScreen extends Screen {
     private void renderFooter(GuiGraphicsExtractor gui, int mouseX, int mouseY, boolean freeBinds) {
         int descY = this.panelTop + this.panelH - 31;
         boolean hasToast = statusMessage != null && System.currentTimeMillis() < statusUntilMs;
+        OriginPendingLoadoutManager.LockInfo liveLock = getClientLockInfo();
+        String pendingLabel = OriginPendingLoadoutManager.getPendingLabel();
         var dPose = gui.pose();
-        if (hasToast) {
+        if (liveLock != null || pendingLabel != null) {
+            boolean isQueued = pendingLabel != null;
+            String waitLabel = liveLock != null ? liveLock.shortWaitLabel() : "0.0s";
+            String bannerText = isQueued
+                    ? "⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", pendingLabel, waitLabel).getString()
+                    : "⚠ " + liveLock.detailMessage();
+            int toastBg = isQueued ? 0xEE0F2942 : 0xEE3B1D0A;
+            int toastBorder = isQueued ? 0xFF38BDF8 : 0xFFFBBF24;
+            int toastColor = isQueued ? 0xFFBAE6FD : 0xFFFDE68A;
+            gui.fill(listX, descY - 2, listX + listW, descY + 10, toastBg);
+            gui.outline(listX, descY - 2, listW, 12, toastBorder);
+            dPose.pushMatrix();
+            dPose.translate(listX + 4, descY + 0.5f);
+            dPose.scale(0.80f, 0.80f);
+            gui.text(this.font, OriginArsenalUi.fitText(this.font, bannerText, (int) ((listW - 8) / 0.80f)), 0, 0, toastColor, true);
+            dPose.popMatrix();
+        } else if (hasToast) {
             boolean isWarn = statusMessage.startsWith("⚠");
             int toastBg = isWarn ? 0xEE3B1D0A : 0xEE102E26;
             int toastBorder = isWarn ? 0xFFFBBF24 : 0xFF34D399;

@@ -4,6 +4,17 @@ Todas as principais evoluções e correções implementadas na edição **Superi
 
 ---
 
+## 2026-12-01 (Rev. 2) — Origin Hardcore UX: Barrage 1ª Pessoa Real, Salto Abissal → Time Stop, Config & Arsenal
+
+- **Visibilidade Real da Barrage em 1ª Pessoa (`OriginRenderer`, `OriginGlowLayer`)**: corrigido o bypass por `invokespecial` da AzureLib 4.1.8 sobrescrevendo `renderRecursively` e `boneRenderOverride` em `OriginRenderer.OriginModelRenderer`. Na câmera em 1ª pessoa do dono, o tronco, peito, cabeça, capa, asas e anéis dorsais deixam de obstruir a mira enquanto os 6 punhos laterais permanecem nítidos enquadrando as bordas da tela (`FIRST_PERSON_BARRAGE_ARM_ALPHA = 0.70f`, glow `0.80f`), preservando 100% do visual completo em 3ª pessoa.
+- **Salto Abissal sem Trava na Ultimate (`TimeSkipMove`, `abyssal_warp.json`, `OriginEntity`)**: adicionada a opção `applyUltCooldownLock` (`apply_ult_cooldown_lock`, padrão `true`) desativada apenas no *Salto Abissal* do Origin (`UTILITY`), liberando o uso imediato da Parada Temporal logo após o teleporte enquanto todos os outros Stands mantêm a trava de 3s.
+- **Duração do Parar Tempo Configurável do Origin (`JServerConfig.ORIGIN_TIME_STOP_DURATION`, `sovereign_decree.json`)**: nova opção `origin_time_stop_duration` (padrão `100` ticks / `5s`, mínimo `0`) exposta na configuração do servidor (`/jconfig` + traduções EN/PT-BR).
+- **Arsenal Origin com Recarga Detalhada e Fila Automática (`OriginPendingLoadoutManager`, `OriginArsenalScreen`, `JCraftClient`)**: exibe no rodapé qual habilidade está bloqueando a edição e quantos segundos faltam em tempo real, além de agendar trocas de slots, presets, reset, importação de build e perfis para aplicação automática assim que a recarga termina.
+- **Verificação & Deploy**:
+  - `.\gradlew.bat test build`: **34/34** testes JUnit/ASM aprovados (incluindo isolamento Dedicated Server).
+  - `ClientVisualDiagnostic` ao vivo no Minecraft 26.3: **92/92** verificações aprovadas (`FAILED=0`), incluindo captura em 1ª e 3ª pessoa mirando em `Husk`, encadeamento imediato *Salto Abissal* → *Decreto Soberano* (`STAND_ULTIMATE == 0` após o salto) e teste dinâmico de `ORIGIN_TIME_STOP_DURATION = 160` (`tsTime = 156`).
+  - JAR publicado na raiz (`jcraft-fabric-26.3.jar`) e na instância `JOJO` do CurseForge — SHA-256: `128D616970BDC212237376D222C6C6FE8A20E2E3EA099D45BCBA91FAB3A542F2`.
+
 ## 2026-12-01 — Polimento do Modo Piloto, Animações Emprestadas do Origin, Estúdio 3D, 1ª Pessoa & HUD (`2.0.0+26.3`)
 
 ### Modo Piloto (Correções de Desync, Hitbox, Mira 3D & Ultimates)
