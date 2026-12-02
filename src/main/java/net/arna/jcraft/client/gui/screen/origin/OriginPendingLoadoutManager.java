@@ -8,6 +8,7 @@ import net.arna.jcraft.api.registry.JStandTypeRegistry;
 import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
 import net.arna.jcraft.common.network.c2s.OriginLoadoutPacket;
+import net.arna.jcraft.common.network.s2c.OriginLoadoutFeedbackPacket;
 import net.arna.jcraft.common.stand.OriginProfile;
 import net.arna.jcraft.common.stand.OriginSkillCatalog;
 import net.arna.jcraft.common.util.CooldownType;
@@ -34,6 +35,7 @@ import java.util.Map;
 public final class OriginPendingLoadoutManager {
     public record LockInfo(
             boolean busy,
+            boolean combatLocked,
             @Nullable String abilityLabel,
             @Nullable String secondsText,
             int activeCount,
@@ -67,9 +69,15 @@ public final class OriginPendingLoadoutManager {
     }
 
     private static final int CLEAR_DELAY_TICKS = 2;
+    private static final int SERVER_CONFIRM_TIMEOUT_TICKS = 40;
 
     private static @Nullable PendingAction pendingAction = null;
     private static int clearDelayRemaining = 0;
+    private static boolean serverCombatLocked = false;
+    private static int clientRecentHurtTicks = 0;
+    private static boolean awaitingServerConfirmation = false;
+    private static int awaitingTimeoutTicks = 0;
+    private static int confirmedAppliedCount = 0;
 
     private OriginPendingLoadoutManager() {}
 
@@ -81,7 +89,7 @@ public final class OriginPendingLoadoutManager {
                 && (origin.getMoveStun() > 0 || origin.getTETime() > 0 || origin.getAccelTime() > 0 || origin.getFlightTime() > 0)) {
             String busyMsg = Component.translatable("jcraft.origin.arsenal.locked_busy").getString();
             String shortLabel = origin.getFlightTime() > 0 ? "Flight" : origin.getState().getNativeClipName();
-            return new LockInfo(true, shortLabel, null, 1, busyMsg, shortLabel);
+            return new LockInfo(true, false, shortLabel, null, 1, busyMsg, shortLabel);
         }
 
         final CommonCooldownsComponent cds = JComponentPlatformUtils.getCooldowns(player);
@@ -100,21 +108,43 @@ public final class OriginPendingLoadoutManager {
                 }
             }
         }
-        if (longestType == null) {
-            return null;
+        if (longestType != null) {
+            final String abilityLabel = resolveCooldownAbilityName(player, longestType);
+            final String secondsText = String.format(Locale.ROOT, "%.1fs", maxTicks / 20.0f);
+            final String shortWait = activeCount > 1
+                    ? abilityLabel + " (" + secondsText + " +" + (activeCount - 1) + ")"
+                    : abilityLabel + " (" + secondsText + ")";
+            final String detail = Component.translatable(
+                    "jcraft.origin.arsenal.locked_cooldown_detail",
+                    abilityLabel,
+                    activeCount > 1 ? secondsText + " +" + (activeCount - 1) : secondsText
+            ).getString();
+            return new LockInfo(false, false, abilityLabel, secondsText, activeCount, detail, shortWait);
         }
 
-        final String abilityLabel = resolveCooldownAbilityName(player, longestType);
-        final String secondsText = String.format(Locale.ROOT, "%.1fs", maxTicks / 20.0f);
-        final String shortWait = activeCount > 1
-                ? abilityLabel + " (" + secondsText + " +" + (activeCount - 1) + ")"
-                : abilityLabel + " (" + secondsText + ")";
-        final String detail = Component.translatable(
-                "jcraft.origin.arsenal.locked_cooldown_detail",
-                abilityLabel,
-                activeCount > 1 ? secondsText + " +" + (activeCount - 1) : secondsText
-        ).getString();
-        return new LockInfo(false, abilityLabel, secondsText, activeCount, detail, shortWait);
+        if (isCombatLocked(player)) {
+            final String detail = Component.translatable("jcraft.origin.arsenal.locked_combat_detail").getString();
+            final String shortWait = Component.translatable("jcraft.origin.arsenal.waiting_combat_short").getString();
+            return new LockInfo(false, true, shortWait, null, 1, detail, shortWait);
+        }
+        return null;
+    }
+
+    public static boolean isCombatLocked(final @Nullable LocalPlayer player) {
+        return player != null && !player.isCreative()
+                && (serverCombatLocked || clientRecentHurtTicks > 0 || player.hurtTime > 0);
+    }
+
+    public static boolean isCombatLocked() {
+        return serverCombatLocked || clientRecentHurtTicks > 0;
+    }
+
+    public static boolean isAwaitingServerConfirmation() {
+        return awaitingServerConfirmation && pendingAction != null;
+    }
+
+    public static int getConfirmedAppliedCount() {
+        return confirmedAppliedCount;
     }
 
     private static String resolveCooldownAbilityName(final LocalPlayer player, final CooldownType ct) {
@@ -163,16 +193,22 @@ public final class OriginPendingLoadoutManager {
     public static void queueSyncAll(final Map<MoveClass, String> loadout, final String label) {
         pendingAction = new SyncAllAction(new EnumMap<>(loadout), label);
         clearDelayRemaining = CLEAR_DELAY_TICKS;
+        awaitingServerConfirmation = false;
+        awaitingTimeoutTicks = 0;
     }
 
     public static void queueLoadProfile(final int slotIdx, final String name, final Map<MoveClass, String> previewSlots) {
         pendingAction = new LoadProfileAction(slotIdx, name, new EnumMap<>(previewSlots));
         clearDelayRemaining = CLEAR_DELAY_TICKS;
+        awaitingServerConfirmation = false;
+        awaitingTimeoutTicks = 0;
     }
 
     public static void queueApplyPreset(final String presetId, final String label, final Map<MoveClass, String> previewSlots) {
         pendingAction = new ApplyPresetAction(presetId, label, new EnumMap<>(previewSlots));
         clearDelayRemaining = CLEAR_DELAY_TICKS;
+        awaitingServerConfirmation = false;
+        awaitingTimeoutTicks = 0;
     }
 
     public static void queueResetDefault(final String label) {
@@ -182,16 +218,22 @@ public final class OriginPendingLoadoutManager {
         }
         pendingAction = new ResetDefaultAction(label, defaults);
         clearDelayRemaining = CLEAR_DELAY_TICKS;
+        awaitingServerConfirmation = false;
+        awaitingTimeoutTicks = 0;
     }
 
     public static void queueImportBuild(final OriginProfile profile, final String label) {
         pendingAction = new ImportBuildAction(profile, label);
         clearDelayRemaining = CLEAR_DELAY_TICKS;
+        awaitingServerConfirmation = false;
+        awaitingTimeoutTicks = 0;
     }
 
     public static void clear() {
         pendingAction = null;
         clearDelayRemaining = 0;
+        awaitingServerConfirmation = false;
+        awaitingTimeoutTicks = 0;
     }
 
     public static boolean hasPending() {
@@ -207,11 +249,25 @@ public final class OriginPendingLoadoutManager {
     }
 
     public static void tick(final Minecraft client) {
-        if (pendingAction == null) {
+        final LocalPlayer player = client.player;
+        if (player == null) {
+            serverCombatLocked = false;
+            clientRecentHurtTicks = 0;
+            clear();
             return;
         }
-        final LocalPlayer player = client.player;
-        if (player == null || !player.isAlive()) {
+        if (player.hurtTime > 0) {
+            clientRecentHurtTicks = 10;
+        } else if (clientRecentHurtTicks > 0) {
+            clientRecentHurtTicks--;
+        }
+
+        if (pendingAction == null) {
+            awaitingServerConfirmation = false;
+            awaitingTimeoutTicks = 0;
+            return;
+        }
+        if (!player.isAlive()) {
             clear();
             return;
         }
@@ -219,6 +275,15 @@ public final class OriginPendingLoadoutManager {
         if (standComp.getType() != JStandTypeRegistry.ORIGIN.get()) {
             clear();
             return;
+        }
+        if (awaitingServerConfirmation) {
+            if (awaitingTimeoutTicks > 0) {
+                awaitingTimeoutTicks--;
+                return;
+            }
+            // Retry safely if a confirmation packet was lost (e.g. dimension transition).
+            awaitingServerConfirmation = false;
+            clearDelayRemaining = CLEAR_DELAY_TICKS;
         }
         if (getDetailedLockStatus(player) != null) {
             clearDelayRemaining = CLEAR_DELAY_TICKS;
@@ -229,13 +294,68 @@ public final class OriginPendingLoadoutManager {
             return;
         }
 
-        final PendingAction action = pendingAction;
-        clear();
-        applyPendingAction(client, player, standComp, action);
+        sendPendingActionToServer(pendingAction);
+        awaitingServerConfirmation = true;
+        awaitingTimeoutTicks = SERVER_CONFIRM_TIMEOUT_TICKS;
     }
 
-    private static void applyPendingAction(
-            final Minecraft client,
+    public static void handleServerFeedback(final Minecraft client, final int status, final boolean flag) {
+        switch (status) {
+            case OriginLoadoutFeedbackPacket.STATUS_COMBAT_STATE -> {
+                serverCombatLocked = flag;
+                if (!flag) {
+                    clientRecentHurtTicks = 0;
+                }
+            }
+            case OriginLoadoutFeedbackPacket.STATUS_REJECTED_COMBAT, OriginLoadoutFeedbackPacket.STATUS_REJECTED_OTHER -> {
+                awaitingServerConfirmation = false;
+                awaitingTimeoutTicks = 0;
+                clearDelayRemaining = 4;
+                if (flag || status == OriginLoadoutFeedbackPacket.STATUS_REJECTED_COMBAT) {
+                    serverCombatLocked = true;
+                }
+            }
+            case OriginLoadoutFeedbackPacket.STATUS_APPLIED -> {
+                final PendingAction confirmed = pendingAction;
+                if (confirmed == null) {
+                    return;
+                }
+                pendingAction = null;
+                clearDelayRemaining = 0;
+                awaitingServerConfirmation = false;
+                awaitingTimeoutTicks = 0;
+                confirmedAppliedCount++;
+                final LocalPlayer player = client.player;
+                if (player != null) {
+                    final CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
+                    applyConfirmedClientState(player, comp, confirmed);
+                    client.getSoundManager().play(SimpleSoundInstance.forUI(JSoundRegistry.ORIGIN_BIND.get(), 1.0F));
+                    player.sendOverlayMessage(Component.translatable("jcraft.origin.arsenal.pending_applied", confirmed.label()));
+                }
+            }
+            default -> {}
+        }
+    }
+
+    private static void sendPendingActionToServer(final PendingAction action) {
+        final boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
+        final int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        switch (action) {
+            case SyncAllAction syncAll -> OriginLoadoutPacket.sendSyncAll(sanitizeToMap(syncAll.loadout(), freeBinds, maxUlts));
+            case LoadProfileAction loadProf -> OriginLoadoutPacket.sendLoadProfile(loadProf.slotIdx());
+            case ApplyPresetAction preset -> OriginLoadoutPacket.sendApplyPreset(preset.presetId());
+            case ResetDefaultAction ignored -> OriginLoadoutPacket.sendResetDefault();
+            case ImportBuildAction imp -> {
+                OriginProfile prof = imp.profile();
+                EnumMap<MoveClass, String> clean = sanitizeToMap(prof.slots(), freeBinds, maxUlts);
+                int skinCount = JStandTypeRegistry.ORIGIN.get().getData().getInfo().getSkinCount();
+                int safeSkin = Mth.clamp(prof.skin(), 0, Math.max(0, skinCount - 1));
+                OriginLoadoutPacket.sendImportBuild(new OriginProfile(prof.name(), clean, safeSkin, prof.customGlowRgb()));
+            }
+        }
+    }
+
+    private static void applyConfirmedClientState(
             final LocalPlayer player,
             final CommonStandComponent comp,
             final PendingAction action) {
@@ -243,11 +363,7 @@ public final class OriginPendingLoadoutManager {
         final int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
 
         switch (action) {
-            case SyncAllAction syncAll -> {
-                EnumMap<MoveClass, String> clean = sanitizeToMap(syncAll.loadout(), freeBinds, maxUlts);
-                comp.setOriginLoadout(clean);
-                OriginLoadoutPacket.sendSyncAll(clean);
-            }
+            case SyncAllAction syncAll -> comp.setOriginLoadout(sanitizeToMap(syncAll.loadout(), freeBinds, maxUlts));
             case LoadProfileAction loadProf -> {
                 OriginProfile prof = comp.getOriginProfile(loadProf.slotIdx());
                 if (prof != null) {
@@ -256,16 +372,9 @@ public final class OriginPendingLoadoutManager {
                     int skinCount = JStandTypeRegistry.ORIGIN.get().getData().getInfo().getSkinCount();
                     comp.setSkin(Mth.clamp(prof.skin(), 0, Math.max(0, skinCount - 1)));
                 }
-                OriginLoadoutPacket.sendLoadProfile(loadProf.slotIdx());
             }
-            case ApplyPresetAction preset -> {
-                comp.setOriginLoadout(sanitizeToMap(preset.previewSlots(), freeBinds, maxUlts));
-                OriginLoadoutPacket.sendApplyPreset(preset.presetId());
-            }
-            case ResetDefaultAction ignored -> {
-                comp.clearOriginLoadout();
-                OriginLoadoutPacket.sendResetDefault();
-            }
+            case ApplyPresetAction preset -> comp.setOriginLoadout(sanitizeToMap(preset.previewSlots(), freeBinds, maxUlts));
+            case ResetDefaultAction ignored -> comp.clearOriginLoadout();
             case ImportBuildAction imp -> {
                 OriginProfile prof = imp.profile();
                 EnumMap<MoveClass, String> clean = sanitizeToMap(prof.slots(), freeBinds, maxUlts);
@@ -274,7 +383,6 @@ public final class OriginPendingLoadoutManager {
                 comp.setOriginLoadout(clean);
                 comp.setOriginGlowRgb(prof.customGlowRgb());
                 comp.setSkin(safeSkin);
-                OriginLoadoutPacket.sendImportBuild(new OriginProfile(prof.name(), clean, safeSkin, prof.customGlowRgb()));
             }
         }
 
@@ -283,9 +391,6 @@ public final class OriginPendingLoadoutManager {
             origin.setCustomGlowRgb(comp.getOriginGlowRgb());
             origin.rebuildLoadoutFromUser(comp);
         }
-
-        client.getSoundManager().play(SimpleSoundInstance.forUI(JSoundRegistry.ORIGIN_BIND.get(), 1.0F));
-        player.sendOverlayMessage(Component.translatable("jcraft.origin.arsenal.pending_applied", action.label()));
     }
 
     private static EnumMap<MoveClass, String> sanitizeToMap(

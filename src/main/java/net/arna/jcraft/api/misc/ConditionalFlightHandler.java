@@ -34,6 +34,16 @@ public class ConditionalFlightHandler {
         }
     }
 
+    /**
+     * Immediately enables conditional flight if one of the registered flight conditions applies
+     * and arrests downward velocity so Time Stop windup handoffs never drop a frame.
+     */
+    public static void engageFlightIfAllowed(final @Nullable Player player) {
+        if (player != null) {
+            onTick(List.of(player));
+        }
+    }
+
     @ApiStatus.Internal
     public static void init() {
         TickEvent.SERVER_POST.register(server -> onTick(server.getPlayerList().getPlayers()));
@@ -138,6 +148,15 @@ public class ConditionalFlightHandler {
                 player.getAbilities().mayfly = true;
                 if (forceHoverNow && !player.onGround()) {
                     player.getAbilities().flying = true;
+                    if (!wasFlying) {
+                        var vel = player.getDeltaMovement();
+                        if (vel.y < 0.0) {
+                            player.setDeltaMovement(vel.x, 0.0, vel.z);
+                            if (player instanceof ServerPlayer sp) {
+                                sp.syncVelocity = true;
+                            }
+                        }
+                    }
                 }
                 player.resetFallDistance();
                 if ((!wasAllowed || player.getAbilities().flying != wasFlying) && player instanceof ServerPlayer sp) {

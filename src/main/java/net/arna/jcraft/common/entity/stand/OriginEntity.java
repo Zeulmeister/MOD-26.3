@@ -18,6 +18,7 @@ import net.arna.jcraft.api.attack.enums.StunType;
 import net.arna.jcraft.api.attack.moves.AbstractBarrageAttack;
 import net.arna.jcraft.api.attack.moves.AbstractGrabAttack;
 import net.arna.jcraft.api.attack.moves.AbstractMove;
+import net.arna.jcraft.api.attack.moves.AbstractTimeStopMove;
 import net.arna.jcraft.api.component.living.CommonHitPropertyComponent;
 import net.arna.jcraft.api.component.living.CommonStandComponent;
 import net.arna.jcraft.api.registry.JItemRegistry;
@@ -291,9 +292,11 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     private static final EntityDataAccessor<Boolean> METALLICA_INVISIBLE = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Optional<BlockPos>> SIPHON_POS = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
     private static final EntityDataAccessor<String> BORROWED_ANIM = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Boolean> TS_WINDUP_AIR_HOLD = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final Map<String, AzCommand> BORROWED_COMMAND_CACHE = new ConcurrentHashMap<>();
     private static volatile Predicate<OriginEntity> localFirstPersonPredicate = origin -> false;
+    private static volatile Predicate<OriginEntity> localPilotSqueezedPredicate = origin -> false;
 
     private static final Identifier SYNERGY_SPEED_MODIFIER_ID = JCraft.id("origin_synergy_speed");
     private static final AttributeModifier SYNERGY_SPEED_MODIFIER = new AttributeModifier(
@@ -342,6 +345,40 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         builder.define(METALLICA_INVISIBLE, false);
         builder.define(SIPHON_POS, Optional.empty());
         builder.define(BORROWED_ANIM, "");
+        builder.define(TS_WINDUP_AIR_HOLD, false);
+    }
+
+    public boolean isTimeStopWindupAirHold() {
+        return entityData.get(TS_WINDUP_AIR_HOLD);
+    }
+
+    public void setTimeStopWindupAirHold(final boolean hold) {
+        if (entityData.get(TS_WINDUP_AIR_HOLD) != hold) {
+            entityData.set(TS_WINDUP_AIR_HOLD, hold);
+        }
+    }
+
+    /**
+     * Checks whether the player should be suspended in midair during Time Stop windup
+     * (including the tick immediately following a warp before {@code onGround} updates).
+     */
+    public static boolean isPlayerAirborneForTimeStopHold(final @Nullable Player player) {
+        if (player == null || player.isCreative() || player.isSpectator()) {
+            return false;
+        }
+        return !player.onGround()
+                || player.level().noCollision(player, player.getBoundingBox().move(0.0, -0.15, 0.0));
+    }
+
+    /**
+     * Returns true when Origin is actively suspending its user in midair during Time Stop windup.
+     */
+    public static boolean isHoldingUserForTimeStopWindup(final @Nullable LivingEntity entity) {
+        return entity != null
+                && entity.isAlive()
+                && net.arna.jcraft.common.util.JUtils.getStand(entity) instanceof OriginEntity origin
+                && origin.isAlive()
+                && origin.isTimeStopWindupAirHold();
     }
 
     public String getBorrowedAnim() {
@@ -357,6 +394,10 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
     public static void setLocalFirstPersonPredicate(final @Nullable Predicate<OriginEntity> predicate) {
         localFirstPersonPredicate = predicate != null ? predicate : origin -> false;
+    }
+
+    public static void setLocalPilotSqueezedPredicate(final @Nullable Predicate<OriginEntity> predicate) {
+        localPilotSqueezedPredicate = predicate != null ? predicate : origin -> false;
     }
 
     private boolean isLocalFirstPersonView() {
@@ -737,6 +778,28 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
         super.tick();
 
+        if (!level().isClientSide() && isTimeStopWindupAirHold()) {
+            boolean stillWindingUp = getCurrentMove() instanceof AbstractTimeStopMove<?, ?> tsMove
+                    && getMoveStun() >= tsMove.getWindupPoint()
+                    && hasUser()
+                    && getUser() != null
+                    && getUser().isAlive()
+                    && !net.arna.jcraft.common.tickable.Timestops.isUserOfActiveTimestop(getUser());
+            if (!stillWindingUp) {
+                setTimeStopWindupAirHold(false);
+            } else {
+                LivingEntity holder = getUser();
+                holder.resetFallDistance();
+                Vec3 vel = holder.getDeltaMovement();
+                if (vel.y < 0.0) {
+                    holder.setDeltaMovement(vel.x, 0.0, vel.z);
+                    if (holder instanceof ServerPlayer sp) {
+                        sp.syncVelocity = true;
+                    }
+                }
+            }
+        }
+
         if (level().isClientSide() && hasUser()) {
             int skin = getSkin();
             boolean customGlow = hasCustomGlowRgb();
@@ -761,7 +824,8 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                 spawnSkinSummonParticles(skin, customGlow, packedColor, pos);
             }
 
-            final boolean suppressCenterDust = isLocalFirstPersonView() && (getMoveStun() > 0 || blocking);
+            final boolean suppressCenterDust = (isLocalFirstPersonView() && (getMoveStun() > 0 || blocking))
+                    || localPilotSqueezedPredicate.test(this);
             if (tickCount % 2 == 0 && !suppressCenterDust) {
                 DustParticleOptions auraDust = new DustParticleOptions(packedColor, 1.15f);
                 double angle = (tickCount * 0.28) % (Math.PI * 2.0);
@@ -893,31 +957,37 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                 }
             }
             case HEAVY, OVERWRITE -> {
-                Vec3 fistPos = pos.add(rightVec.scale(0.62)).add(fwd.scale(0.45)).add(0.0, 1.18, 0.0);
+                final boolean fp = isLocalFirstPersonView();
+                Vec3 fistPos = pos.add(rightVec.scale(fp ? 0.92 : 0.62)).add(fwd.scale(fp ? 0.85 : 0.45)).add(0.0, fp ? 0.95 : 1.18, 0.0);
                 if (ms > 10) {
                     // Charging energy arc converging onto the right fist
-                    DustParticleOptions chargeDust = new DustParticleOptions(packedColor, 1.40f);
-                    for (int i = 0; i < 5; i++) {
-                        double ang = tickCount * 0.52 + i * (Math.PI * 2.0 / 5.0);
-                        Vec3 off = rightVec.scale(Math.cos(ang) * 0.55).add(0.0, Math.sin(ang) * 0.55, 0.0);
+                    DustParticleOptions chargeDust = new DustParticleOptions(packedColor, fp ? 0.65f : 1.40f);
+                    int arcCount = fp ? 3 : 5;
+                    for (int i = 0; i < arcCount; i++) {
+                        double ang = tickCount * 0.52 + i * (Math.PI * 2.0 / arcCount);
+                        Vec3 off = rightVec.scale(Math.cos(ang) * 0.45).add(0.0, Math.sin(ang) * 0.45, 0.0);
                         Vec3 p = fistPos.add(off);
                         level().addParticle(i == 0 ? spark : chargeDust, p.x, p.y, p.z,
                                 -off.x * 0.18, -off.y * 0.18, -off.z * 0.18);
                     }
                 } else if (ms == 10 || ms == 9) {
                     // Radial explosion at strike frame
-                    Vec3 burstCenter = pos.add(fwd.scale(1.45)).add(0.0, 1.05, 0.0);
-                    DustParticleOptions impactDust = new DustParticleOptions(packedColor, 1.85f);
-                    for (int i = 0; i < 16; i++) {
-                        double ang = i * (Math.PI * 2.0 / 16.0);
-                        double rise = (i % 3 - 1) * 0.18;
+                    Vec3 burstCenter = pos.add(fwd.scale(1.45)).add(0.0, fp ? 0.88 : 1.05, 0.0);
+                    DustParticleOptions impactDust = new DustParticleOptions(packedColor, fp ? 0.72f : 1.85f);
+                    int burstCount = fp ? 10 : 16;
+                    for (int i = 0; i < burstCount; i++) {
+                        double ang = i * (Math.PI * 2.0 / burstCount);
+                        if (fp && Math.abs(Math.sin(ang)) < 0.35) {
+                            continue;
+                        }
+                        double rise = (i % 3 - 1) * 0.16;
                         double dx = Math.cos(ang) * 0.38;
                         double dz = Math.sin(ang) * 0.38;
                         level().addParticle(i % 2 == 0 ? impactDust : spark,
                                 burstCenter.x, burstCenter.y, burstCenter.z, dx, rise, dz);
                     }
                 } else {
-                    DustParticleOptions trailDust = new DustParticleOptions(packedColor, 1.25f);
+                    DustParticleOptions trailDust = new DustParticleOptions(packedColor, fp ? 0.60f : 1.25f);
                     level().addParticle(trailDust, fistPos.x + fwd.x * 0.7, fistPos.y, fistPos.z + fwd.z * 0.7,
                             fwd.x * 0.18, 0.02, fwd.z * 0.18);
                 }
@@ -953,17 +1023,18 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                 }
             }
             case GRAB, SPECIAL3 -> {
-                // Double-helix vacuum spiral in front of Origin
-                Vec3 focus = pos.add(fwd.scale(1.40)).add(0.0, 1.05, 0.0);
+                final boolean fp = isLocalFirstPersonView();
+                // Double-helix vacuum spiral in front of Origin (pushed outward & scaled down in 1st person)
+                Vec3 focus = pos.add(fwd.scale(1.40)).add(0.0, fp ? 0.90 : 1.05, 0.0);
                 Vec3 upVec = fwd.cross(rightVec).normalize();
-                DustParticleOptions spiralDust = new DustParticleOptions(packedColor, 1.30f);
+                DustParticleOptions spiralDust = new DustParticleOptions(packedColor, fp ? 0.60f : 1.30f);
                 for (int arm = 0; arm < 2; arm++) {
                     for (int step = 0; step < 3; step++) {
                         double ang = tickCount * 0.65 + arm * Math.PI + step * 0.7;
-                        double r = 0.78 - step * 0.18;
+                        double r = (fp ? 0.98 : 0.78) - step * 0.14;
                         Vec3 radial = rightVec.scale(Math.cos(ang) * r).add(upVec.scale(Math.sin(ang) * r));
                         Vec3 p = focus.add(radial).add(fwd.scale((step - 1) * 0.25));
-                        level().addParticle(arm == 0 && step == 0 ? ambientBurst : spiralDust,
+                        level().addParticle((!fp && arm == 0 && step == 0) ? ambientBurst : spiralDust,
                                 p.x, p.y, p.z,
                                 -radial.x * 0.14, -radial.y * 0.14, -radial.z * 0.14);
                     }
@@ -990,17 +1061,18 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                 }
             }
             default -> {
-                DustParticleOptions slashDust = new DustParticleOptions(packedColor, 1.35f);
+                final boolean fp = isLocalFirstPersonView();
+                DustParticleOptions slashDust = new DustParticleOptions(packedColor, fp ? 0.62f : 1.35f);
                 for (int p = 0; p < 2; p++) {
-                    double side = (p == 0 ? 1.0 : -1.0) * (0.35 + random.nextDouble() * 0.45);
-                    double lift = 0.75 + random.nextDouble() * 0.90;
+                    double side = (p == 0 ? 1.0 : -1.0) * ((fp ? 0.85 : 0.35) + random.nextDouble() * 0.35);
+                    double lift = (fp ? 0.55 : 0.75) + random.nextDouble() * (fp ? 0.45 : 0.90);
                     level().addParticle(slashDust,
                             pos.x + fwd.x * 0.95 + rightVec.x * side,
                             pos.y + lift,
                             pos.z + fwd.z * 0.95 + rightVec.z * side,
                             fwd.x * 0.20, 0.03, fwd.z * 0.20);
                 }
-                if (tickCount % 2 == 0) {
+                if (!fp && tickCount % 2 == 0) {
                     level().addParticle(ambientBurst,
                             pos.x + fwd.x * 1.15, pos.y + 1.05, pos.z + fwd.z * 1.15,
                             fwd.x * 0.12, 0.02, fwd.z * 0.12);
@@ -1155,6 +1227,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         if (getCurrentMove() != null || getMoveStun() > 0) {
             return;
         }
+        setTimeStopWindupAirHold(false);
         syncUserSynergyAttributes(getUser(), false);
         if (playSound && !level().isClientSide()) {
             float pitch = switch (getSkin()) {
@@ -1190,11 +1263,29 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             }
         }
         setBorrowedAnim(borrowed);
+        if (!level().isClientSide()) {
+            boolean shouldHoldAir = move instanceof AbstractTimeStopMove<?, ?> tsMove
+                    && tsMove.getWindup() > 0
+                    && hasUser()
+                    && getUser() instanceof Player userPlayer
+                    && isPlayerAirborneForTimeStopHold(userPlayer)
+                    && !net.arna.jcraft.common.tickable.Timestops.isUserOfActiveTimestop(userPlayer);
+            setTimeStopWindupAirHold(shouldHoldAir);
+            if (shouldHoldAir && getUser() instanceof Player userPlayer) {
+                Vec3 vel = userPlayer.getDeltaMovement();
+                if (vel.y < 0.0) {
+                    userPlayer.setDeltaMovement(vel.x, 0.0, vel.z);
+                }
+                userPlayer.syncVelocity = true;
+                userPlayer.resetFallDistance();
+            }
+        }
         super.setMove(move, animState);
     }
 
     @Override
     public void cancelMove(final boolean offensiveCancel) {
+        setTimeStopWindupAirHold(false);
         setBorrowedAnim("");
         super.cancelMove(offensiveCancel);
     }

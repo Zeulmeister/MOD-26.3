@@ -1486,10 +1486,17 @@ public class OriginArsenalScreen extends Screen {
         var dPose = gui.pose();
         if (liveLock != null || pendingLabel != null) {
             boolean isQueued = pendingLabel != null;
-            String waitLabel = liveLock != null ? liveLock.shortWaitLabel() : "0.0s";
-            String bannerText = isQueued
-                    ? "⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", pendingLabel, waitLabel).getString()
-                    : "⚠ " + liveLock.detailMessage();
+            String bannerText;
+            if (isQueued && OriginPendingLoadoutManager.isAwaitingServerConfirmation() && liveLock == null) {
+                bannerText = "⏳ " + Component.translatable("jcraft.origin.arsenal.pending_confirming", pendingLabel).getString();
+            } else if (isQueued) {
+                String waitLabel = liveLock != null
+                        ? liveLock.shortWaitLabel()
+                        : Component.translatable("jcraft.origin.arsenal.waiting_combat_short").getString();
+                bannerText = "⏳ " + Component.translatable("jcraft.origin.arsenal.pending_status", pendingLabel, waitLabel).getString();
+            } else {
+                bannerText = "⚠ " + liveLock.detailMessage();
+            }
             int toastBg = isQueued ? 0xEE0F2942 : 0xEE3B1D0A;
             int toastBorder = isQueued ? 0xFF38BDF8 : 0xFFFBBF24;
             int toastColor = isQueued ? 0xFFBAE6FD : 0xFFFDE68A;

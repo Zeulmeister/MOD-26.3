@@ -93,6 +93,14 @@ public class ClientPacketHandler {
         register(S2C_COLOR_SHIFT, ClientPacketHandler::handleColorShift);
         register(S2C_KINETIC_TS_COUNT, ClientPacketHandler::handleKineticTsCount);
         register(S2C_STAND_PILOT_SYNC, ClientPacketHandler::handleStandPilotSync);
+        register(S2C_ORIGIN_LOADOUT_FEEDBACK, ClientPacketHandler::handleOriginLoadoutFeedback);
+    }
+
+    private static void handleOriginLoadoutFeedback(final @NonNull Minecraft client, final FriendlyByteBuf buf) {
+        final int status = buf.readVarInt();
+        final boolean flag = buf.readBoolean();
+        client.execute(() -> net.arna.jcraft.client.gui.screen.origin.OriginPendingLoadoutManager.handleServerFeedback(
+                client, status, flag));
     }
 
     private static void handleStandPilotSync(final @NonNull Minecraft client, final FriendlyByteBuf buf) {
@@ -241,6 +249,9 @@ public class ClientPacketHandler {
                 }
                 JClientUtils.activeTimestops.removeIf(d -> d == null || d.getUser() == null || d.getUser().getId() == entID);
                 JClientUtils.activeTimestops.add(new DimensionData(livingEntity, position, registryKey, time));
+                if (client.player != null && client.player.getId() == entID) {
+                    net.arna.jcraft.api.misc.ConditionalFlightHandler.engageFlightIfAllowed(client.player);
+                }
                 net.arna.jcraft.client.rendering.JoJoOnomatopoeiaRenderer.triggerBurst(true, 35);
             });
         } else {

@@ -138,27 +138,43 @@ public final class JoJoAnimeHudRenderer {
             topPillY += boxH + 4;
         }
 
-        // 5. Pilot Mode Telemetry & Body-Under-Attack Warning Pill
+        // 5. Pilot Mode Telemetry & Always-Legible Body-Under-Attack Warning Pill
         if (stand != null && stand.isRemoteAndControllable()) {
             double dist = stand.distanceTo(player);
             double maxRange = stand.getMaxRemoteRange();
             int effPct = Math.round(stand.getRemoteEfficiency() * 100.0F);
+            int danger = StandRemoteControlHandler.getBodyDangerTicks();
             int pBoxW = 166;
             int pBoxX = (sw - pBoxW) / 2;
             int pBoxY = topPillY;
-            ctx.fill(pBoxX, pBoxY, pBoxX + pBoxW, pBoxY + 18, 0x990B1220);
-            ctx.outline(pBoxX, pBoxY, pBoxW, 18, 0x9938BDF8);
+            ctx.fill(pBoxX, pBoxY, pBoxX + pBoxW, pBoxY + 18, danger > 0 ? 0xCC2A0B0E : 0x990B1220);
+            ctx.outline(pBoxX, pBoxY, pBoxW, 18, danger > 0 ? 0xFFEF4444 : 0x9938BDF8);
             Component pilotTxt = Component.translatable(
                     "jcraft.hud.pilot_active",
                     String.format(java.util.Locale.ROOT, "%.1f", dist),
                     String.format(java.util.Locale.ROOT, "%.0f", maxRange),
                     effPct
             );
-            ctx.centeredText(font, pilotTxt, sw / 2, pBoxY + 5, effPct >= 75 ? 0xFF7DD3FC : 0xFFFBBF24);
+            ctx.centeredText(font, pilotTxt, sw / 2, pBoxY + 5, danger > 0 ? 0xFFFCA5A5 : (effPct >= 75 ? 0xFF7DD3FC : 0xFFFBBF24));
 
-            int danger = StandRemoteControlHandler.getBodyDangerTicks();
-            if (danger > 0 && (danger / 4) % 2 == 0) {
-                ctx.centeredText(font, Component.translatable("jcraft.pilot.body_danger"), sw / 2, pBoxY + 22, 0xFFEF4444);
+            if (danger > 0) {
+                float pulse = 0.5F + 0.5F * Mth.sin((80 - danger) * 0.45F);
+                int edgeAlpha = Mth.clamp((int) (45 + pulse * 45), 40, 95);
+                int edgeCol = ARGB.color(edgeAlpha, 0xDC2626);
+                ctx.fill(0, 0, sw, 3, edgeCol);
+                ctx.fill(0, sh - 3, sw, sh, edgeCol);
+                ctx.fill(0, 3, 3, sh - 3, edgeCol);
+                ctx.fill(sw - 3, 3, sw, sh - 3, edgeCol);
+
+                Component dangerTxt = Component.translatable("jcraft.pilot.body_danger");
+                int warnW = Math.max(190, font.width(dangerTxt) + 18);
+                int warnX = (sw - warnW) / 2;
+                int warnY = pBoxY + 21;
+                int warnBg = ARGB.color(Mth.clamp((int) (200 + pulse * 35), 200, 235), 0x450A0A);
+                int warnBorder = ARGB.color(255, pulse > 0.5F ? 0xF87171 : 0xDC2626);
+                ctx.fill(warnX, warnY, warnX + warnW, warnY + 15, warnBg);
+                ctx.outline(warnX, warnY, warnW, 15, warnBorder);
+                ctx.centeredText(font, dangerTxt, sw / 2, warnY + 4, 0xFFFFFFFF);
             }
         }
 

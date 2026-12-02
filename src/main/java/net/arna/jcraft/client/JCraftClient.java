@@ -145,6 +145,8 @@ public class JCraftClient {
                 buf -> BoundSoundClient.onBoundSoundPacket(Minecraft.getInstance(), buf));
         net.arna.jcraft.common.entity.stand.OriginEntity.setLocalFirstPersonPredicate(
                 net.arna.jcraft.client.renderer.entity.stands.OriginRenderer::isLocalFirstPerson);
+        net.arna.jcraft.common.entity.stand.OriginEntity.setLocalPilotSqueezedPredicate(
+                origin -> net.arna.jcraft.client.renderer.entity.stands.OriginRenderer.isPilotCameraSqueezed(origin, 1.0f));
         net.arna.jcraft.common.item.Peacemaker.setClientKeySuppliers(
                 () -> Minecraft.getInstance().options.keyAttack.getTranslatedKeyMessage().getString(),
                 () -> Minecraft.getInstance().options.keyUse.getTranslatedKeyMessage().getString(),

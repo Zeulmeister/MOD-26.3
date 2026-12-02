@@ -179,4 +179,12 @@ public abstract class LivingEntityMixin implements IJCraftComboTracker {
             ci.cancel();
         }
     }
+
+    @Inject(method = "getEffectiveGravity", at = @At("RETURN"), cancellable = true)
+    private void jcraft$suspendGravityDuringOriginTimeStopWindup(CallbackInfoReturnable<Double> cir) {
+        if ((Object) this instanceof net.minecraft.world.entity.player.Player player
+                && net.arna.jcraft.common.entity.stand.OriginEntity.isHoldingUserForTimeStopWindup(player)) {
+            cir.setReturnValue(0.0);
+        }
+    }
 }

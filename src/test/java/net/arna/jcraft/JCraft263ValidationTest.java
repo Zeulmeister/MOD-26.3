@@ -2849,4 +2849,50 @@ public final class JCraft263ValidationTest {
         assertTrue(anyMethodReferencesOwnerOrField(clientInitCn, null, "OriginPendingLoadoutManager"),
                 "JCraftClient must tick OriginPendingLoadoutManager");
     }
+
+    @Test
+    void verifyOriginHardcoreSafetyVisibilityAlertAndArsenalConfirmations() throws Exception {
+        ClassLoader cl = JCraft263ValidationTest.class.getClassLoader();
+
+        // 1. Origin Time Stop windup air-hold & ConditionalFlightHandler immediate flight handoff
+        ClassNode originCn = readClassNode(cl, "net/arna/jcraft/common/entity/stand/OriginEntity.class");
+        assertTrue(originCn.methods.stream().anyMatch(m -> "isHoldingUserForTimeStopWindup".equals(m.name)),
+                "OriginEntity must expose isHoldingUserForTimeStopWindup");
+        assertTrue(originCn.methods.stream().anyMatch(m -> "isPlayerAirborneForTimeStopHold".equals(m.name)),
+                "OriginEntity must expose isPlayerAirborneForTimeStopHold");
+
+        ClassNode flightCn = readClassNode(cl, "net/arna/jcraft/api/misc/ConditionalFlightHandler.class");
+        assertTrue(flightCn.methods.stream().anyMatch(m -> "engageFlightIfAllowed".equals(m.name)),
+                "ConditionalFlightHandler must expose engageFlightIfAllowed");
+
+        // 2. Origin first-person Heavy/Specials target visibility & Pilot squeeze handling
+        ClassNode originRendererCn = readClassNode(cl, "net/arna/jcraft/client/renderer/entity/stands/OriginRenderer.class");
+        assertTrue(originRendererCn.methods.stream().anyMatch(m -> "isLocalFirstPersonAttack".equals(m.name)),
+                "OriginRenderer must expose isLocalFirstPersonAttack");
+        assertTrue(originRendererCn.methods.stream().anyMatch(m -> "isPilotCameraSqueezed".equals(m.name)),
+                "OriginRenderer must expose isPilotCameraSqueezed");
+
+        // 3. Pilot camera-local non-attenuated sound alert
+        ClassNode pilotCn = readClassNode(cl, "net/arna/jcraft/client/remote/StandRemoteControlHandler.class");
+        assertTrue(pilotCn.methods.stream().anyMatch(m -> "isLastDangerSoundNonAttenuated".equals(m.name)),
+                "StandRemoteControlHandler must expose camera-local non-attenuated alert sound state");
+
+        // 4. Server-confirmed Arsenal queue & combat-lock feedback
+        assertTrue(cl.getResource("net/arna/jcraft/common/network/s2c/OriginLoadoutFeedbackPacket.class") != null,
+                "OriginLoadoutFeedbackPacket.class must exist");
+        ClassNode pendingCn = readClassNode(cl, "net/arna/jcraft/client/gui/screen/origin/OriginPendingLoadoutManager.class");
+        assertTrue(pendingCn.methods.stream().anyMatch(m -> "handleServerFeedback".equals(m.name)),
+                "OriginPendingLoadoutManager must handle authoritative S2C server feedback");
+        assertTrue(pendingCn.methods.stream().anyMatch(m -> "isAwaitingServerConfirmation".equals(m.name)),
+                "OriginPendingLoadoutManager must track pending server confirmation");
+
+        for (String langPath : List.of("assets/jcraft/lang/en_us.json", "assets/jcraft/lang/pt_br.json")) {
+            JsonObject langObj = JsonParser.parseString(
+                    Files.readString(RESOURCES_ROOT.resolve(langPath), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertTrue(langObj.has("jcraft.origin.arsenal.locked_combat_detail")
+                            && langObj.has("jcraft.origin.arsenal.waiting_combat_short")
+                            && langObj.has("jcraft.origin.arsenal.pending_confirming"),
+                    langPath + " must contain Origin Arsenal combat-wait and confirmation translations");
+        }
+    }
 }

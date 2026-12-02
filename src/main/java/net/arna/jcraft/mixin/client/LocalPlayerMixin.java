@@ -37,24 +37,41 @@ public class LocalPlayerMixin {
     @Inject(method = "aiStep", at = @At("HEAD"))
     private void jcraft$isolatePlayerMovementDuringPilotMode(CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
+        LocalPlayer self = (LocalPlayer) (Object) this;
         if (StandRemoteControlHandler.isControlling(mc)) {
-            LocalPlayer self = (LocalPlayer) (Object) this;
             self.xxa = 0.0f;
             self.zza = 0.0f;
             self.setJumping(false);
+        } else if (net.arna.jcraft.common.entity.stand.OriginEntity.isHoldingUserForTimeStopWindup(self)
+                && !self.getAbilities().flying) {
+            self.setJumping(false);
+            self.resetFallDistance();
+            Vec3 vel = self.getDeltaMovement();
+            if (vel.y < 0.0) {
+                self.setDeltaMovement(vel.x, 0.0, vel.z);
+            }
         }
     }
 
     @Inject(method = "aiStep", at = @At("TAIL"))
     private void jcraft$dampPlayerMomentumDuringPilotMode(CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
+        LocalPlayer self = (LocalPlayer) (Object) this;
         if (StandRemoteControlHandler.isControlling(mc)) {
-            LocalPlayer self = (LocalPlayer) (Object) this;
             self.xxa = 0.0f;
             self.zza = 0.0f;
             self.setJumping(false);
             var vel = self.getDeltaMovement();
             self.setDeltaMovement(0.0, vel.y, 0.0);
+        } else if (net.arna.jcraft.common.entity.stand.OriginEntity.isHoldingUserForTimeStopWindup(self)
+                && !self.getAbilities().flying) {
+            self.resetFallDistance();
+            Vec3 vel = self.getDeltaMovement();
+            if (vel.y < 0.0) {
+                self.setDeltaMovement(vel.x, 0.0, vel.z);
+            } else if (vel.y > 0.0) {
+                self.setDeltaMovement(vel.x, vel.y < 0.05 ? 0.0 : vel.y * 0.5, vel.z);
+            }
         }
     }
 

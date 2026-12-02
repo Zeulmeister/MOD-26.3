@@ -10,7 +10,11 @@ import net.fabricmc.api.Environment;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -25,6 +29,10 @@ public final class StandRemoteControlHandler {
     @Nullable
     private static CameraType previousCameraType = null;
     private static int bodyDangerTicks = 0;
+    private static int dangerSoundCooldownTicks = 0;
+    private static int dangerAlertSoundCount = 0;
+    @Nullable
+    private static SoundInstance lastDangerSoundInstance = null;
     private static float lastPlayerHealth = 20.0F;
 
     private StandRemoteControlHandler() {}
@@ -86,9 +94,14 @@ public final class StandRemoteControlHandler {
             }
 
             if (player.hurtTime > 0 || player.getHealth() < lastPlayerHealth) {
-                if (bodyDangerTicks <= 0) {
-                    player.playSound(SoundEvents.NOTE_BLOCK_BELL.value(), 1.0F, 0.6F);
-                    player.playSound(SoundEvents.SHIELD_BLOCK.value(), 0.9F, 0.8F);
+                if (dangerSoundCooldownTicks <= 0) {
+                    SoundInstance bell = createCameraLocalAlertSound(SoundEvents.NOTE_BLOCK_BELL.value(), 1.0F, 0.6F);
+                    SoundInstance shield = createCameraLocalAlertSound(SoundEvents.SHIELD_BLOCK.value(), 0.9F, 0.8F);
+                    client.getSoundManager().play(bell);
+                    client.getSoundManager().play(shield);
+                    lastDangerSoundInstance = bell;
+                    dangerAlertSoundCount++;
+                    dangerSoundCooldownTicks = 20;
                 }
                 bodyDangerTicks = 80;
             }
@@ -97,11 +110,15 @@ public final class StandRemoteControlHandler {
             if (bodyDangerTicks > 0) {
                 bodyDangerTicks--;
             }
+            if (dangerSoundCooldownTicks > 0) {
+                dangerSoundCooldownTicks--;
+            }
         } else {
             if (controlledStand != null || (client.getCameraEntity() != null && client.getCameraEntity() != player)) {
                 resetCamera(client);
             }
             bodyDangerTicks = 0;
+            dangerSoundCooldownTicks = 0;
             lastPlayerHealth = player.getHealth();
         }
     }
@@ -150,6 +167,24 @@ public final class StandRemoteControlHandler {
         }
         controlledStand = null;
         bodyDangerTicks = 0;
+        dangerSoundCooldownTicks = 0;
+    }
+
+    private static SoundInstance createCameraLocalAlertSound(SoundEvent sound, float volume, float pitch) {
+        return new SimpleSoundInstance(
+                sound.location(),
+                SoundSource.PLAYERS,
+                volume,
+                pitch,
+                SoundInstance.createUnseededRandom(),
+                false,
+                0,
+                SoundInstance.Attenuation.NONE,
+                0.0,
+                0.0,
+                0.0,
+                true
+        );
     }
 
     public static boolean isControlling(Minecraft client) {
@@ -166,5 +201,19 @@ public final class StandRemoteControlHandler {
 
     public static int getBodyDangerTicks() {
         return bodyDangerTicks;
+    }
+
+    public static int getDangerAlertSoundCount() {
+        return dangerAlertSoundCount;
+    }
+
+    public static boolean isLastDangerSoundNonAttenuated() {
+        return lastDangerSoundInstance != null
+                && lastDangerSoundInstance.getAttenuation() == SoundInstance.Attenuation.NONE
+                && lastDangerSoundInstance.isRelative();
+    }
+
+    public static boolean isLastDangerSoundActive(Minecraft client) {
+        return lastDangerSoundInstance != null && client.getSoundManager().isActive(lastDangerSoundInstance);
     }
 }

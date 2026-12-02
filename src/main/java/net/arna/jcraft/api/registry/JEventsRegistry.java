@@ -48,6 +48,7 @@ public interface JEventsRegistry {
             net.arna.jcraft.common.network.c2s.VariantInputPacket.clear(player);
             net.arna.jcraft.common.system.GunAiming.set(player, false);
             net.arna.jcraft.common.network.c2s.PoseTauntPacket.clear(player);
+            net.arna.jcraft.common.network.c2s.OriginLoadoutPacket.clearCombatLockState(player);
             net.arna.jcraft.common.item.StoneMaskItem.clearForEntity(player.getId());
         });
         PlayerEvent.CHANGE_DIMENSION.register((player, oldLevel, newLevel) -> {
@@ -86,6 +87,7 @@ public interface JEventsRegistry {
             net.arna.jcraft.common.network.c2s.VariantInputPacket.clearAll();
             net.arna.jcraft.common.system.GunAiming.clearAll();
             net.arna.jcraft.common.network.c2s.PoseTauntPacket.clearAll();
+            net.arna.jcraft.common.network.c2s.OriginLoadoutPacket.clearAllCombatLockState();
             net.arna.jcraft.common.item.StoneMaskItem.clearAll();
         });
     }

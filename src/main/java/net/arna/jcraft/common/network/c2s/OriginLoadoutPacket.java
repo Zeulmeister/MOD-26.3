@@ -12,6 +12,7 @@ import net.arna.jcraft.api.registry.JStandTypeRegistry;
 import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
 import net.arna.jcraft.common.network.JNetwork;
+import net.arna.jcraft.common.network.s2c.OriginLoadoutFeedbackPacket;
 import net.arna.jcraft.common.stand.OriginProfile;
 import net.arna.jcraft.common.stand.OriginSkillCatalog;
 import net.arna.jcraft.common.util.CooldownType;
@@ -19,6 +20,7 @@ import net.arna.jcraft.common.util.JUtils;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -27,6 +29,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles Origin custom skill bind, Chroma RGB, and loadout profile updates from the Origin Arsenal client screen,
@@ -44,7 +48,50 @@ public final class OriginLoadoutPacket {
     public static final int ACTION_RENAME_PROFILE = 8;
     public static final int ACTION_IMPORT_BUILD = 9;
 
+    private static final Map<UUID, Boolean> LAST_COMBAT_LOCK = new ConcurrentHashMap<>();
+
     private OriginLoadoutPacket() {}
+
+    public static void clearCombatLockState(final @Nullable ServerPlayer player) {
+        if (player != null) {
+            LAST_COMBAT_LOCK.remove(player.getUUID());
+        }
+    }
+
+    public static void clearCombatLockState(final @Nullable net.minecraft.world.entity.player.Player player) {
+        if (player != null) {
+            LAST_COMBAT_LOCK.remove(player.getUUID());
+        }
+    }
+
+    public static void clearAllCombatLockState() {
+        LAST_COMBAT_LOCK.clear();
+    }
+
+    /**
+     * Keeps Origin Arsenal clients in sync with server combat-tracker lock state so queued swaps
+     * visibly wait for combat to end instead of firing blindly into a server rejection.
+     */
+    public static void tickCombatLockSync(final MinecraftServer server) {
+        if (server == null) {
+            return;
+        }
+        for (ServerPlayer sp : JUtils.all(server)) {
+            if (sp == null) {
+                continue;
+            }
+            CommonStandComponent standComp = JComponentPlatformUtils.getStandComponent(sp);
+            if (standComp.getType() != JStandTypeRegistry.ORIGIN.get()) {
+                LAST_COMBAT_LOCK.remove(sp.getUUID());
+                continue;
+            }
+            boolean inCombat = !sp.isCreative() && sp.isAlive() && JCraft.wasRecentlyAttacked(sp.getCombatTracker());
+            Boolean prev = LAST_COMBAT_LOCK.put(sp.getUUID(), inCombat);
+            if ((prev == null && inCombat) || (prev != null && prev != inCombat)) {
+                OriginLoadoutFeedbackPacket.sendCombatState(sp, inCombat);
+            }
+        }
+    }
 
     public static void sendSetSlot(MoveClass slot, String skillId) {
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
@@ -211,8 +258,10 @@ public final class OriginLoadoutPacket {
             if (affectsCombatLoadout) {
                 Component lockReason = getLoadoutLockReason(player);
                 if (lockReason != null) {
+                    boolean isCombat = JCraft.wasRecentlyAttacked(player.getCombatTracker());
                     player.sendOverlayMessage(lockReason);
                     standComp.sync(player);
+                    OriginLoadoutFeedbackPacket.sendRejected(player, isCombat);
                     return;
                 }
             }
@@ -356,6 +405,9 @@ public final class OriginLoadoutPacket {
                         JSoundRegistry.ORIGIN_BIND.get(), SoundSource.PLAYERS, 0.85F, 1.0F);
                 if (notify != null) {
                     player.sendOverlayMessage(notify);
+                }
+                if (affectsCombatLoadout) {
+                    OriginLoadoutFeedbackPacket.sendApplied(player);
                 }
             }
         });

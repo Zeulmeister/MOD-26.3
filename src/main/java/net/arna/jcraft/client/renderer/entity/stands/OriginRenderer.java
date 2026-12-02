@@ -21,9 +21,11 @@ import net.arna.jcraft.common.entity.stand.OriginEntity;
 import net.arna.jcraft.common.stand.OriginSkillCatalog;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
@@ -59,6 +61,15 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
     private static final Set<String> FIRST_PERSON_COMBAT_HIDDEN_RINGS = Set.of(
             "void_ring_outer", "void_ring_inner"
     );
+    private static final Set<String> PILOT_SQUEEZED_HIDDEN_BONES = Set.of(
+            "crown_halo", "void_ring_outer", "void_ring_inner",
+            "wing_left_upper", "wing_left_mid", "wing_left_lower",
+            "wing_right_upper", "wing_right_mid", "wing_right_lower",
+            "cloak_back", "cloak_back_lower", "cloak_left", "cloak_right",
+            "back_core"
+    );
+    private static final double PILOT_SQUEEZE_START_DIST = 2.8;
+    private static final double PILOT_SQUEEZE_HIDE_DIST = 0.65;
 
     public OriginRenderer(final @NonNull EntityRendererProvider.Context context) {
         super(context, b -> b
@@ -81,12 +92,69 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
     }
 
     /**
+     * Returns true when Origin is performing a non-barrage attack (Heavy, Specials, Grab, Ult, etc.) in first person.
+     */
+    public static boolean isLocalFirstPersonAttack(final @NonNull OriginEntity origin) {
+        return isLocalFirstPerson(origin)
+                && origin.getMoveStun() > 0
+                && origin.getState() != OriginEntity.State.IDLE
+                && origin.getState() != OriginEntity.State.BLOCK
+                && origin.getState() != OriginEntity.State.BARRAGE;
+    }
+
+    public static boolean isLocalPilotCamera(final @NonNull OriginEntity origin) {
+        if (origin.isUiPreview() || !origin.isRemoteAndControllable()) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc.getCameraEntity() == origin;
+    }
+
+    public static double getPilotCameraDistance(final @NonNull OriginEntity origin, final float partialTick) {
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 camPos = mc.gameRenderer.mainCamera().position();
+        Vec3 eyePos = origin.getEyePosition(partialTick);
+        return camPos.distanceTo(eyePos);
+    }
+
+    public static boolean isPilotCameraSqueezed(final @NonNull OriginEntity origin, final float partialTick) {
+        if (!isLocalPilotCamera(origin)) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc.options.getCameraType().isFirstPerson()
+                || getPilotCameraDistance(origin, partialTick) < PILOT_SQUEEZE_START_DIST;
+    }
+
+    public static float getPilotProximityAlpha(final @NonNull OriginEntity origin, final float partialTick) {
+        if (!isLocalPilotCamera(origin)) {
+            return 1.0f;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options.getCameraType().isFirstPerson()) {
+            return 0.0f;
+        }
+        double dist = getPilotCameraDistance(origin, partialTick);
+        if (dist <= PILOT_SQUEEZE_HIDE_DIST) {
+            return 0.0f;
+        }
+        if (dist < PILOT_SQUEEZE_START_DIST) {
+            float t = (float) ((dist - PILOT_SQUEEZE_HIDE_DIST) / (PILOT_SQUEEZE_START_DIST - PILOT_SQUEEZE_HIDE_DIST));
+            return Mth.clamp(0.16f + t * 0.66f, 0.16f, 0.82f);
+        }
+        return 1.0f;
+    }
+
+    /**
      * Computes Origin's effective render alpha, enforcing first-person combat/barrage
      * translucency matching Star Platinum and other Stands even for borrowed long-reach moves.
      */
     public static float getEffectiveAlpha(final @NonNull OriginEntity origin, final float partialTick) {
         if (origin.isUiPreview()) {
             return 1.0f;
+        }
+        if (isLocalPilotCamera(origin)) {
+            return getPilotProximityAlpha(origin, partialTick);
         }
         final float base = StandEntityRenderer.getAlpha(origin, partialTick);
         if (!StandEntityRenderer.shouldApplyAlpha(origin) || origin.hasAlphaOverride()) {
@@ -101,7 +169,7 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
             if (origin.getState() == OriginEntity.State.BARRAGE) {
                 return Mth.clamp(0.78f * mult, 0.05f, 0.90f);
             }
-            return Math.min(base, 0.48f * mult);
+            return Mth.clamp(0.80f * mult, 0.08f, 0.90f);
         }
         if (origin.isBlocking()) {
             return Math.min(base, 0.55f * mult);
@@ -116,7 +184,9 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
             final AzRendererPipelineContext<UUID, OriginEntity> out = basePre.apply(pc);
             final OriginEntity origin = out.animatable();
             final float targetAlpha = getEffectiveAlpha(origin, out.partialTick());
-            if (origin.tickCount > 0 && isLocalFirstPersonBarrage(origin)) {
+            if (isLocalPilotCamera(origin)) {
+                JAzRenderAccess.setAlpha(out, targetAlpha <= 0.02f ? 0.0f : targetAlpha);
+            } else if (origin.tickCount > 0 && (isLocalFirstPersonBarrage(origin) || isLocalFirstPersonAttack(origin))) {
                 JAzRenderAccess.setAlpha(out, Math.max(0.02f, targetAlpha));
             } else if (targetAlpha < JAzRenderAccess.getAlpha(out)) {
                 JAzRenderAccess.setAlpha(out, Math.max(0.02f, targetAlpha));
@@ -333,8 +403,19 @@ public class OriginRenderer extends StandEntityRenderer<OriginEntity> {
             if (pc != null) {
                 final OriginEntity origin = pc.animatable();
                 final String boneName = bone.getName();
-                if (isLocalFirstPersonBarrage(origin) && FIRST_PERSON_BARRAGE_HIDDEN_BONES.contains(boneName)) {
+                if ((isLocalFirstPersonBarrage(origin) || isLocalFirstPersonAttack(origin))
+                        && FIRST_PERSON_BARRAGE_HIDDEN_BONES.contains(boneName)) {
                     return true;
+                }
+                if (isLocalPilotCamera(origin)) {
+                    final double dist = getPilotCameraDistance(origin, partialTick);
+                    if ((Minecraft.getInstance().options.getCameraType().isFirstPerson() || dist < 1.35)
+                            && FIRST_PERSON_BARRAGE_HIDDEN_BONES.contains(boneName)) {
+                        return true;
+                    }
+                    if (dist < 2.65 && PILOT_SQUEEZED_HIDDEN_BONES.contains(boneName)) {
+                        return true;
+                    }
                 }
                 if (isLocalFirstPerson(origin)
                         && (origin.getMoveStun() > 0 || origin.isBlocking())

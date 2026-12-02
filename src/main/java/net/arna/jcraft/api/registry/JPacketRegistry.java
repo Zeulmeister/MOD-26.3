@@ -48,6 +48,7 @@ public interface JPacketRegistry {
     Identifier S2C_COLOR_SHIFT = JCraft.id("clr_shft");
     Identifier S2C_KINETIC_TS_COUNT = JCraft.id("ts_kin");
     Identifier S2C_STAND_PILOT_SYNC = JCraft.id("stnd_psync");
+    Identifier S2C_ORIGIN_LOADOUT_FEEDBACK = JCraft.id("origin_fb");
 
     Identifier S2C_SYNC = JCraft.id("s2c_sync");
 }

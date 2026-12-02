@@ -140,6 +140,7 @@ public class JServerEvents {
         FrameDataRequests.tick();
         MagneticFields.tick();
         RazorCoughs.tick();
+        net.arna.jcraft.common.network.c2s.OriginLoadoutPacket.tickCombatLockSync(server);
 
         // Player logic (cooldown handling, GunAiming guard, and DamageTimer counting)
         for (ServerPlayer player : JUtils.all(server)) {

@@ -226,6 +226,21 @@ public class StandEntityRenderer<T extends StandEntity<?, ?>> extends AbstractEn
     }
 
     public static float getAlpha(final StandEntity<?, ?> stand, final float tickDelta) {
+        final Minecraft mcClient = Minecraft.getInstance();
+        if (stand.isRemoteAndControllable() && mcClient.getCameraEntity() == stand) {
+            if (mcClient.options.getCameraType().isFirstPerson()) {
+                return 0.0f;
+            }
+            double dist = mcClient.gameRenderer.mainCamera().position().distanceTo(stand.getEyePosition(tickDelta));
+            if (dist <= 0.65) {
+                return 0.0f;
+            }
+            if (dist < 2.6) {
+                float t = (float) ((dist - 0.65) / (2.6 - 0.65));
+                return Mth.clamp(0.16f + t * 0.66f, 0.16f, 0.82f);
+            }
+            return 1.0f;
+        }
         if (!shouldApplyAlpha(stand)) {
             return 1f;
         }

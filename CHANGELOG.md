@@ -4,6 +4,17 @@ Todas as principais evoluções e correções implementadas na edição **Superi
 
 ---
 
+## 2026-12-02 — Origin Hardcore: Suspensão no Time Stop, Visibilidade 1ª Pessoa/Piloto, Alerta 36m & Arsenal Confirmado
+
+- **Suspensão no Ar na Preparação do Time Stop (`OriginEntity`, `LivingEntityMixin`, `LocalPlayerMixin`, `ConditionalFlightHandler`, `JCraft`, `ClientPacketHandler`)**: ao disparar *Decreto Soberano* no ar (inclusive imediatamente após *Salto Abissal*), `TS_WINDUP_AIR_HOLD` zera a gravidade e a velocidade vertical descendente durante os 24 ticks de preparação sem travar o movimento horizontal, entregando voo (`mayfly`/`flying`) imediato e sem queda na transição do Time Stop.
+- **Visibilidade em 1ª Pessoa para Heavy e Especiais + Piloto em Túnel (`OriginRenderer`, `OriginGlowLayer`, `StandEntityRenderer`, `OriginEntity`, `JCraftClient`)**: `isLocalFirstPersonAttack` oculta torso, peito, cabeça, coroa, anéis, asas e capa fora da mira durante Heavy e Especiais preservando os braços animados; no modo Piloto, `isLocalPilotCamera` aplica transparência progressiva quando a câmera encosta em paredes.
+- **Alerta de Dano no Piloto Audível na Câmera (`StandRemoteControlHandler`, `JoJoAnimeHudRenderer`)**: o alerta sonoro usa `SimpleSoundInstance` em `SoundSource.PLAYERS` com `Attenuation.NONE` e `relative = true`, e o aviso visual no HUD permanece contínuo com borda vermelha pulsante enquanto `dangerTicks > 0`.
+- **Fila do Arsenal com Bloqueio de Combate e Confirmação S2C (`OriginLoadoutFeedbackPacket`, `OriginLoadoutPacket`, `OriginPendingLoadoutManager`, `OriginArsenalScreen`, `JServerEvents`, `JEventsRegistry`)**: o servidor sincroniza o estado de combate (`tickCombatLockSync`) e envia confirmação/rejeição explícita (`jcraft:origin_fb`); a fila aguarda o fim das recargas e do combate (*"aguardando fim do combate"*) e aplica a troca uma única vez após confirmação do servidor.
+- **Verificação & Deploy**:
+  - `.\gradlew.bat test`: **35/35** testes aprovados (`C2SPacketTest`: 5, `ComponentSerializationTest`: 4, `JCraft263ValidationTest`: 26).
+  - Verificação ao vivo em Hardcore/Difícil/Sobrevivência (`HardcoreAuditProbe`): fuga nos fossos de 7 blocos (`maxDrop=0,00`, pouso em `hp=20.0`) e 24 blocos (`y=129,92` no windup, travessia e pouso sem fogo/dano em `hp=20.0`), Heavy/Especial/Piloto em túnel 3×3 com Creeper visível, alerta a `34,60m` ativo no `SoundManager` e aplicação única no Arsenal após expiração do combate.
+  - JAR atualizado na raiz (`jcraft-fabric-26.3.jar`) e na instância `JOJO` do CurseForge — SHA-256: `3A877A052EDD36BDBBE316CB57042FD51D15EF057526C932602B759D813EF821`.
+
 ## 2026-12-01 (Rev. 2) — Origin Hardcore UX: Barrage 1ª Pessoa Real, Salto Abissal → Time Stop, Config & Arsenal
 
 - **Visibilidade Real da Barrage em 1ª Pessoa (`OriginRenderer`, `OriginGlowLayer`)**: corrigido o bypass por `invokespecial` da AzureLib 4.1.8 sobrescrevendo `renderRecursively` e `boneRenderOverride` em `OriginRenderer.OriginModelRenderer`. Na câmera em 1ª pessoa do dono, o tronco, peito, cabeça, capa, asas e anéis dorsais deixam de obstruir a mira enquanto os 6 punhos laterais permanecem nítidos enquadrando as bordas da tela (`FIRST_PERSON_BARRAGE_ARM_ALPHA = 0.70f`, glow `0.80f`), preservando 100% do visual completo em 3ª pessoa.
