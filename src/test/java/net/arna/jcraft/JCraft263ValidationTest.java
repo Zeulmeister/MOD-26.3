@@ -2895,4 +2895,127 @@ public final class JCraft263ValidationTest {
                     langPath + " must contain Origin Arsenal combat-wait and confirmation translations");
         }
     }
+
+    @Test
+    void verifyOriginSingleplayerSovereignUpgradesAndBugfixes() throws Exception {
+        ClassLoader cl = JCraft263ValidationTest.class.getClassLoader();
+
+        // 1. IInversionCapable implemented on both OriginEntity and CMoonEntity, and CMoonInversionAction generalized
+        assertTrue(net.arna.jcraft.api.stand.IInversionCapable.class.isAssignableFrom(
+                net.arna.jcraft.common.entity.stand.OriginEntity.class),
+                "OriginEntity must implement IInversionCapable");
+        assertTrue(net.arna.jcraft.api.stand.IInversionCapable.class.isAssignableFrom(
+                net.arna.jcraft.common.entity.stand.CMoonEntity.class),
+                "CMoonEntity must implement IInversionCapable");
+        ClassNode inversionActionCn = readClassNode(cl, "net/arna/jcraft/common/attack/actions/CMoonInversionAction.class");
+        assertTrue(anyMethodCallsName(inversionActionCn, "addInversion"),
+                "CMoonInversionAction must delegate via IInversionCapable.addInversion");
+
+        // 2. ASM bytecode verification for Toss protection, Safe Base protection, and Origin Barrage mining
+        ClassNode jutilsCn = readClassNode(cl, "net/arna/jcraft/common/util/JUtils.class");
+        assertTrue(jutilsCn.methods.stream().anyMatch(m -> "isProtectedFromToss".equals(m.name)),
+                "JUtils must expose isProtectedFromToss");
+        ClassNode tossChargeCn = readClassNode(cl, "net/arna/jcraft/common/attack/moves/shared/TossChargeMove.class");
+        assertTrue(anyMethodCallsName(tossChargeCn, "isProtectedFromToss"),
+                "TossChargeMove must filter protected items via JUtils.isProtectedFromToss");
+        ClassNode simpleAttackCn = readClassNode(cl, "net/arna/jcraft/api/attack/moves/AbstractSimpleAttack.class");
+        assertTrue(simpleAttackCn.methods.stream().anyMatch(m -> "isProtectedFromCasualPunch".equals(m.name))
+                        && methodCallsName(simpleAttackCn, "breakBlocks", "isProtectedFromCasualPunch"),
+                "AbstractSimpleAttack.breakBlocks must consult isProtectedFromCasualPunch for Safe Base / interactive blocks");
+        ClassNode mainBarrageCn = readClassNode(cl, "net/arna/jcraft/common/attack/moves/shared/MainBarrageAttack.class");
+        assertTrue(mainBarrageCn.methods.stream().anyMatch(m -> "destroyMinedBlock".equals(m.name))
+                        && methodCallsName(mainBarrageCn, "perform", "destroyMinedBlock"),
+                "MainBarrageAttack.perform must mine through destroyMinedBlock for Origin loot/magnetism");
+
+        // 3. World Sovereign preset & Sandbox independent per-slot cooldowns vs Strict 3-arg overload
+        assertFalse(net.arna.jcraft.common.stand.OriginSkillCatalog.getPresets().isEmpty());
+        assertEquals("world_sovereign", net.arna.jcraft.common.stand.OriginSkillCatalog.getPresets().get(0).id(),
+                "First Origin Arsenal preset must be world_sovereign");
+        assertEquals(net.arna.jcraft.common.util.CooldownType.STAND_ULTIMATE,
+                net.arna.jcraft.common.stand.OriginSkillCatalog.resolveBoundCooldownType(
+                        net.arna.jcraft.api.attack.enums.MoveClass.SPECIAL1,
+                        net.arna.jcraft.api.attack.enums.MoveClass.ULTIMATE,
+                        net.arna.jcraft.common.util.CooldownType.STAND_ULTIMATE),
+                "Strict 3-arg resolveBoundCooldownType must preserve STAND_ULTIMATE");
+        assertEquals(net.arna.jcraft.api.attack.enums.MoveClass.SPECIAL1.getDefaultCooldownType(),
+                net.arna.jcraft.common.stand.OriginSkillCatalog.resolveBoundCooldownType(
+                        net.arna.jcraft.api.attack.enums.MoveClass.SPECIAL1,
+                        net.arna.jcraft.api.attack.enums.MoveClass.ULTIMATE,
+                        net.arna.jcraft.common.util.CooldownType.STAND_ULTIMATE,
+                        true),
+                "4-arg Sandbox resolveBoundCooldownType must bind to target slot's independent cooldown");
+
+        // 4. MainBarrageAttack.copy() reads baseDuration/baseStun fields so repeated copies never compound
+        var copyMethod = mainBarrageCn.methods.stream()
+                .filter(m -> "copy".equals(m.name) && m.desc.endsWith("MainBarrageAttack;"))
+                .findFirst().orElseThrow();
+        boolean readsBaseDuration = false, readsBaseStun = false, callsGetDuration = false, callsGetStun = false;
+        for (var insn = copyMethod.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof org.objectweb.asm.tree.FieldInsnNode fi && insn.getOpcode() == org.objectweb.asm.Opcodes.GETFIELD) {
+                if ("baseDuration".equals(fi.name)) readsBaseDuration = true;
+                if ("baseStun".equals(fi.name)) readsBaseStun = true;
+            } else if (insn instanceof org.objectweb.asm.tree.MethodInsnNode mi) {
+                if ("getDuration".equals(mi.name)) callsGetDuration = true;
+                if ("getStun".equals(mi.name)) callsGetStun = true;
+            }
+        }
+        assertTrue(readsBaseDuration && readsBaseStun && !callsGetDuration && !callsGetStun,
+                "MainBarrageAttack.copy() must use baseDuration and baseStun rather than mutated getDuration()/getStun()");
+
+        // 5. LifeGiverAttack defaults typeToSummon non-null
+        var lifeGiver = new net.arna.jcraft.common.attack.moves.goldexperience.LifeGiverAttack<>(300, 16, 25, 1.0f);
+        var typeField = net.arna.jcraft.common.attack.moves.goldexperience.LifeGiverAttack.class
+                .getDeclaredField("typeToSummon");
+        typeField.setAccessible(true);
+        assertEquals(net.arna.jcraft.common.attack.moves.goldexperience.LifeGiverAttack.LifeGiverType.SNAKE,
+                typeField.get(lifeGiver),
+                "LifeGiverAttack.typeToSummon must default to SNAKE to prevent Origin NPEs");
+
+        // 6. ASM <clinit> verification of Singleplayer Sovereign defaults in JServerConfig
+        ClassNode serverCfgCn = readClassNode(cl, "net/arna/jcraft/common/config/JServerConfig.class");
+        var cfgClinit = serverCfgCn.methods.stream().filter(m -> "<clinit>".equals(m.name)).findFirst().orElseThrow();
+        int lastInt = -1, prevLastInt = -1, prev2Int = -1;
+        Integer originSandboxDefault = null;
+        Integer originMaxUltsDefault = null;
+        Integer miningBarrageDefault = null;
+        Integer disableCombatElytraDefault = null;
+        for (var insn = cfgClinit.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            int op = insn.getOpcode();
+            Integer pushed = null;
+            if (op == org.objectweb.asm.Opcodes.ICONST_0) pushed = 0;
+            else if (op == org.objectweb.asm.Opcodes.ICONST_1) pushed = 1;
+            else if (insn instanceof org.objectweb.asm.tree.IntInsnNode iin && op == org.objectweb.asm.Opcodes.BIPUSH) pushed = iin.operand;
+            if (pushed != null) {
+                prev2Int = prevLastInt;
+                prevLastInt = lastInt;
+                lastInt = pushed;
+            } else if (insn instanceof org.objectweb.asm.tree.FieldInsnNode fi
+                    && op == org.objectweb.asm.Opcodes.PUTSTATIC) {
+                switch (fi.name) {
+                    case "ORIGIN_SANDBOX_MODE" -> originSandboxDefault = lastInt;
+                    case "ORIGIN_MAX_ULTIMATES" -> originMaxUltsDefault = prev2Int;
+                    case "MINING_BARRAGE" -> miningBarrageDefault = lastInt;
+                    case "DISABLE_COMBAT_ELYTRA" -> disableCombatElytraDefault = lastInt;
+                    default -> {}
+                }
+            }
+        }
+        assertEquals(Integer.valueOf(1), originSandboxDefault, "ORIGIN_SANDBOX_MODE bytecode default must be true");
+        assertEquals(Integer.valueOf(9), originMaxUltsDefault, "ORIGIN_MAX_ULTIMATES bytecode default must be 9");
+        assertEquals(Integer.valueOf(1), miningBarrageDefault, "MINING_BARRAGE bytecode default must be true");
+        assertEquals(Integer.valueOf(0), disableCombatElytraDefault, "DISABLE_COMBAT_ELYTRA bytecode default must be false");
+
+        for (String langPath : List.of("assets/jcraft/lang/en_us.json", "assets/jcraft/lang/pt_br.json")) {
+            JsonObject langObj = JsonParser.parseString(
+                    Files.readString(RESOURCES_ROOT.resolve(langPath), StandardCharsets.UTF_8)).getAsJsonObject();
+            assertTrue(langObj.has("jcraft.config.preset.solo")
+                            && langObj.has("jcraft.serverconfig.option.origin_sandbox_mode")
+                            && langObj.has("jcraft.origin.preset.world_sovereign")
+                            && langObj.has("jcraft.radial.origin_flight_on")
+                            && langObj.has("jcraft.radial.origin_safe_base_on")
+                            && langObj.has("jcraft.origin.arsenal.flight_on")
+                            && langObj.has("jcraft.origin.arsenal.safe_base_on"),
+                    langPath + " must contain Origin Singleplayer Sovereign & Radial/Arsenal toggle keys");
+        }
+    }
 }

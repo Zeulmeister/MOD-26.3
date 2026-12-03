@@ -345,7 +345,8 @@ public class JCraftAbilityHud {
                 iconOwner = eq.standId();
                 iconName = eq.getIconName();
                 CooldownType boundCd = net.arna.jcraft.common.entity.stand.OriginEntity.resolveBoundCooldownType(
-                        slot.moveClass(), eq.sourceSlot(), eq.sourceEntry().getCooldownType());
+                        slot.moveClass(), eq.sourceSlot(), eq.sourceEntry().getCooldownType(),
+                        JServerConfig.ORIGIN_SANDBOX_MODE.getValue());
                 if (boundCd != null) {
                     effectiveCooldown = boundCd;
                 }

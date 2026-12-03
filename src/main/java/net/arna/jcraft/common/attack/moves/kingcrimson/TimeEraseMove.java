@@ -136,10 +136,18 @@ public final class TimeEraseMove<A extends StandEntity<? extends A, ?>> extends 
         Mob doppelganger = this.doppelganger == null ? null : this.doppelganger.get();
         CommonStandComponent standData = JComponentPlatformUtils.getStandComponent(doppelganger);
         standData.setTypeAndSkin(attacker.getStandType(), attacker.getSkin(), false);
+        int originGlowRgb = 0xD85CFF;
+        if (attacker.hasUser() && attacker.getUser() != null) {
+            originGlowRgb = JComponentPlatformUtils.getStandComponent(attacker.getUser()).getOriginGlowRgb();
+            standData.setOriginGlowRgb(originGlowRgb);
+        }
 
         StandEntity<?, ?> clone = JCraft.summon(attacker.level(), doppelganger);
         if (clone == null) {
             return;
+        }
+        if (clone instanceof net.arna.jcraft.common.entity.stand.OriginEntity originClone) {
+            originClone.setCustomGlowRgb(originGlowRgb);
         }
 
         clone.blocking = true;
@@ -209,7 +217,14 @@ public final class TimeEraseMove<A extends StandEntity<? extends A, ?>> extends 
         }
         final LivingEntity user = attacker.getUserOrThrow();
         final CommonCooldownsComponent cooldowns = JComponentPlatformUtils.getCooldowns(user);
-        cooldowns.setCooldown(CooldownType.STAND_ULTIMATE, cooldowns.getCooldown(CooldownType.STAND_ULTIMATE) - te.getTETime() * 2);
+        CooldownType activeCooldownType = CooldownType.STAND_ULTIMATE;
+        for (var entry : attacker.getMoveMap().getEntries().values()) {
+            if (entry.getMove().getOriginalMove() == this.getOriginalMove() && entry.getCooldownType() != null) {
+                activeCooldownType = entry.getCooldownType();
+                break;
+            }
+        }
+        cooldowns.setCooldown(activeCooldownType, cooldowns.getCooldown(activeCooldownType) - te.getTETime() * 2);
 
         te.setTETime(0);
         user.noPhysics = user.isSpectator();

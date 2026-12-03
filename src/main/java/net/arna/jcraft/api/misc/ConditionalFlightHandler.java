@@ -126,7 +126,7 @@ public class ConditionalFlightHandler {
             boolean foundPositiveTracker = false;
             boolean anyChangedToInactive = false;
             boolean forceHoverNow = isActiveTimestopUser(player)
-                    || (JUtils.getStand(player) instanceof IFlightCapable flightCapable && flightCapable.getFlightTime() > 0);
+                    || (JUtils.getStand(player) instanceof IFlightCapable flightCapable && flightCapable.shouldForceHoverOnAirborne());
 
             for (FlightTracker tracker : TRACKERS) {
                 Boolean flightState = tracker.determineFlightState(player);

@@ -79,11 +79,11 @@ public class JServerConfig {
 
     private static final Identifier MINECRAFT_REBALANCE = JCraft.id("minecraft_rebalance");
     public static final BooleanOption REDUCE_DEADLY_EXPLOSIONS = new BooleanOption(JCraft.id("reduce_deadly_explosions"), MINECRAFT_REBALANCE, true);
-    public static final BooleanOption DISABLE_COMBAT_ELYTRA = new BooleanOption(JCraft.id("disable_combat_elytra"), MINECRAFT_REBALANCE, true);
+    public static final BooleanOption DISABLE_COMBAT_ELYTRA = new BooleanOption(JCraft.id("disable_combat_elytra"), MINECRAFT_REBALANCE, false);
 
     // Interaction options
     private static final Identifier INTERACTION = JCraft.id("interaction");
-    public static final BooleanOption MINING_BARRAGE = new BooleanOption(JCraft.id("mining_barrage"), INTERACTION, false);
+    public static final BooleanOption MINING_BARRAGE = new BooleanOption(JCraft.id("mining_barrage"), INTERACTION, true);
     public static final FloatOption METEOR_SPAWN_RATE = new FloatOption(JCraft.id("meteor_spawn_rate"), INTERACTION, 0.02f, 0f, 1f);
     public static final FloatOption STAND_ARROW_SPAWN_RATE = new FloatOption(JCraft.id("stand_arrow_spawn_rate"), INTERACTION, 0.01f, 0f, 1f);
     public static final IntOption DUMMY_DAMAGE_INDICATOR_RANGE = new IntOption(JCraft.id("dummy_damage_indicator_range"), INTERACTION, 64, 0, 512);
@@ -113,15 +113,16 @@ public class JServerConfig {
 
     // Gameplay options
     private static final Identifier GAMEPLAY = JCraft.id("gameplay");
-    public static final BooleanOption ENABLE_HITSTOP = new BooleanOption(JCraft.id("enable_hitstop"), GAMEPLAY, false);
+    public static final BooleanOption ENABLE_HITSTOP = new BooleanOption(JCraft.id("enable_hitstop"), GAMEPLAY, true);
     public static final BooleanOption EXCLUSIVE_STANDS = new BooleanOption(JCraft.id("exclusive_stands"), GAMEPLAY, false);
     public static final BooleanOption START_WITH_SPEC = new BooleanOption(JCraft.id("start_with_spec"), GAMEPLAY, false);
     public static final BooleanOption START_WITH_STAND = new BooleanOption(JCraft.id("start_with_stand"), GAMEPLAY, false);
     public static final BooleanOption STAND_USER_SIGHT = new BooleanOption(JCraft.id("stand_user_sight"), GAMEPLAY, false);
     public static final BooleanOption CREAM_VOID_VISIBLE = new BooleanOption(JCraft.id("cream_void_visible"), GAMEPLAY, true);
     public static final BooleanOption SPAWNER_STANDS = new BooleanOption(JCraft.id("spawner_stands"), GAMEPLAY, true);
+    public static final BooleanOption ORIGIN_SANDBOX_MODE = new BooleanOption(JCraft.id("origin_sandbox_mode"), GAMEPLAY, true);
     public static final BooleanOption ORIGIN_FREE_BINDS = new BooleanOption(JCraft.id("origin_free_binds"), GAMEPLAY, true);
-    public static final IntOption ORIGIN_MAX_ULTIMATES = new IntOption(JCraft.id("origin_max_ultimates"), GAMEPLAY, 2, 0, 9);
+    public static final IntOption ORIGIN_MAX_ULTIMATES = new IntOption(JCraft.id("origin_max_ultimates"), GAMEPLAY, 9, 0, 9);
 
     // TODO list options
     private static final Gson gson = new GsonBuilder().setPrettyPrinting().create();

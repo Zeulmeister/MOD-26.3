@@ -29,6 +29,7 @@ import net.arna.jcraft.common.attack.moves.shared.TossChargeMove;
 import net.arna.jcraft.common.attack.moves.shared.TossMove;
 import net.arna.jcraft.common.attack.moves.theworld.overheaven.ChargeOverwriteMove;
 import net.arna.jcraft.common.attack.moves.theworld.overheaven.OverwriteAttack;
+import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.entity.stand.OriginEntity;
 import net.arna.jcraft.common.util.CooldownType;
 import net.minecraft.resources.Identifier;
@@ -184,6 +185,17 @@ public final class OriginSkillCatalog {
     private static volatile int catalogGeneration = 0;
 
     private static final List<LoadoutPreset> PRESETS = List.of(
+            new LoadoutPreset("world_sovereign", "jcraft.origin.preset.world_sovereign", createSlotMap(
+                    "jcraft:crazy_diamond#light",
+                    "jcraft:origin#heavy",
+                    "jcraft:origin#barrage",
+                    "jcraft:gold_experience#special1",
+                    "jcraft:crazy_diamond#special1",
+                    "jcraft:d4c#ultimate",
+                    "jcraft:origin#ultimate",
+                    "jcraft:origin#utility",
+                    "jcraft:origin#toss"
+            )),
             new LoadoutPreset("supreme_time_lord", "jcraft.origin.preset.supreme_time_lord", createSlotMap(
                     "jcraft:star_platinum#light",
                     "jcraft:the_world_over_heaven#heavy",
@@ -699,12 +711,29 @@ public final class OriginSkillCatalog {
         };
     }
 
+    public static int getEffectiveMaxUltimates() {
+        return JServerConfig.ORIGIN_SANDBOX_MODE.getValue()
+                ? MoveClass.values().length
+                : JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+    }
+
     public static @Nullable CooldownType resolveBoundCooldownType(
             final MoveClass targetSlot,
             final MoveClass sourceSlot,
             final @Nullable CooldownType sourceCooldown) {
+        return resolveBoundCooldownType(targetSlot, sourceSlot, sourceCooldown, false);
+    }
+
+    public static @Nullable CooldownType resolveBoundCooldownType(
+            final MoveClass targetSlot,
+            final MoveClass sourceSlot,
+            final @Nullable CooldownType sourceCooldown,
+            final boolean independentSlotCooldowns) {
         if (sourceCooldown == null) {
             return null;
+        }
+        if (independentSlotCooldowns) {
+            return targetSlot.getDefaultCooldownType();
         }
         if (sourceSlot == MoveClass.ULTIMATE) {
             // Any Ultimate skill bound across slots shares the dedicated Ultimate cooldown.

@@ -7,21 +7,24 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import net.arna.jcraft.api.attack.core.MoveAction;
 import net.arna.jcraft.api.attack.core.MoveActionType;
-import net.arna.jcraft.common.entity.stand.CMoonEntity;
+import net.arna.jcraft.api.stand.IInversionCapable;
+import net.arna.jcraft.api.stand.StandEntity;
 import net.minecraft.world.entity.LivingEntity;
 
 import java.util.Set;
 
 @Getter
 @RequiredArgsConstructor(staticName = "addInversion")
-public class CMoonInversionAction extends MoveAction<CMoonInversionAction, CMoonEntity> {
+public class CMoonInversionAction extends MoveAction<CMoonInversionAction, StandEntity<?, ?>> {
     private final int time;
     private final float damage;
     private final boolean slow;
 
     @Override
-    public void perform(CMoonEntity attacker, LivingEntity user, Set<LivingEntity> targets) {
-        targets.forEach(t -> attacker.addInversion(t, time, damage, slow));
+    public void perform(StandEntity<?, ?> attacker, LivingEntity user, Set<LivingEntity> targets) {
+        if (attacker instanceof IInversionCapable inversionCapable) {
+            targets.forEach(t -> inversionCapable.addInversion(t, time, damage, slow));
+        }
     }
 
     @Override

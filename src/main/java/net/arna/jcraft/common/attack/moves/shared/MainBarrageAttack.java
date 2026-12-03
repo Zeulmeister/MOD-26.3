@@ -9,13 +9,23 @@ import net.arna.jcraft.api.attack.IAttacker;
 import net.arna.jcraft.api.attack.MoveType;
 import net.arna.jcraft.api.attack.moves.AbstractBarrageAttack;
 import net.arna.jcraft.common.config.JServerConfig;
+import net.arna.jcraft.common.entity.stand.OriginEntity;
 import net.arna.jcraft.common.gravity.api.GravityChangerAPI;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Containers;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -46,7 +56,9 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
 
     @Override
     public void onInitiate(final A attacker) {
-        breakBlocks = attacker.getUserOrThrow().isShiftKeyDown() && JServerConfig.MINING_BARRAGE.getValue();
+        final boolean allowMining = JServerConfig.MINING_BARRAGE.getValue()
+                || (attacker instanceof OriginEntity && JServerConfig.ORIGIN_SANDBOX_MODE.getValue());
+        breakBlocks = attacker.getUserOrThrow().isShiftKeyDown() && allowMining;
         if (!mayBreak(attacker.getUser(), null)) {
             breakBlocks = false;
         }
@@ -85,10 +97,10 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
                 final BlockPos center = hit.getBlockPos();
                 if (canMine(serverWorld, center, user)) {
                     final var neighbors = visibleImpactNeighbors(serverWorld, attacker, hit);
-                    serverWorld.destroyBlock(center, true, user);
+                    destroyMinedBlock(serverWorld, center, attacker, user);
                     for (final BlockPos neighbor : neighbors) {
                         if (canMine(serverWorld, neighbor, user)) {
-                            serverWorld.destroyBlock(neighbor, true, user);
+                            destroyMinedBlock(serverWorld, neighbor, attacker, user);
                         }
                     }
                 }
@@ -117,6 +129,38 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
         return targets;
     }
 
+    private void destroyMinedBlock(final ServerLevel world, final BlockPos pos, final A attacker, final LivingEntity user) {
+        if (!(attacker instanceof OriginEntity) || !(user instanceof ServerPlayer sp)) {
+            world.destroyBlock(pos, true, user);
+            return;
+        }
+        final BlockState state = world.getBlockState(pos);
+        final BlockEntity blockEntity = world.getBlockEntity(pos);
+        final ItemStack mainHand = sp.getMainHandItem();
+        final ItemStack offHand = sp.getOffhandItem();
+        final ItemStack toolForLoot;
+        if (mainHand.has(DataComponents.TOOL)) {
+            toolForLoot = mainHand.copy();
+        } else if (offHand.has(DataComponents.TOOL)) {
+            toolForLoot = offHand.copy();
+        } else {
+            toolForLoot = new ItemStack(Items.NETHERITE_PICKAXE);
+        }
+        final List<ItemStack> drops = Block.getDrops(state, world, pos, blockEntity, sp, toolForLoot);
+        if (!world.destroyBlock(pos, false, sp)) {
+            return;
+        }
+        for (final ItemStack drop : drops) {
+            if (drop.isEmpty()) {
+                continue;
+            }
+            if (!sp.getInventory().add(drop) && !drop.isEmpty()) {
+                Containers.dropItemStack(world, sp.getX(), sp.getY() + 0.5, sp.getZ(), drop);
+            }
+        }
+        state.spawnAfterBreak(world, sp.blockPosition(), toolForLoot, true);
+    }
+
     private boolean canMine(final ServerLevel world, final BlockPos pos, final LivingEntity user) {
         return mayBreak(user, pos, state -> state.getDestroySpeed(world, pos) >= 0
                 && state.getBlock().defaultDestroyTime() <= mineableHardness);
@@ -124,7 +168,7 @@ public final class MainBarrageAttack<A extends IAttacker<? extends A, ?>> extend
 
     @Override
     public @NonNull MainBarrageAttack<A> copy() {
-        return copyExtras(new MainBarrageAttack<>(getCooldown(), getWindup(), getDuration(), getMoveDistance(), getDamage(), getStun(),
+        return copyExtras(new MainBarrageAttack<>(getCooldown(), getWindup(), baseDuration, getMoveDistance(), getDamage(), baseStun,
                 getHitboxSize(), getKnockback(), getOffset(), getInterval(), mineableHardness));
     }
 

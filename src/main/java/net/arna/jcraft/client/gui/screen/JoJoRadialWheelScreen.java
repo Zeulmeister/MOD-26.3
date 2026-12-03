@@ -10,7 +10,10 @@ import net.arna.jcraft.api.stand.StandTypeUtil;
 import net.arna.jcraft.client.JClientConfig;
 import net.arna.jcraft.client.JCraftClient;
 import net.arna.jcraft.client.taunt.PlayerPoseTauntHandler;
+import net.arna.jcraft.common.entity.stand.OriginEntity;
+import net.arna.jcraft.common.network.c2s.OriginLoadoutPacket;
 import net.arna.jcraft.common.network.c2s.RadialMenuActionPacket;
+import net.arna.jcraft.common.stand.OriginProfile;
 import net.arna.jcraft.common.util.JUtils;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
 import net.minecraft.client.Minecraft;
@@ -38,7 +41,13 @@ public final class JoJoRadialWheelScreen extends Screen {
     private int hoveredSlice = -1;
     private boolean hoveringCenter = false;
     private boolean hoveringArsenal = false;
+    private boolean hoveringFlight = false;
+    private boolean hoveringSafeBase = false;
+    private int hoveringProfileIdx = -1;
     private int arsenalPillX, arsenalPillY, arsenalPillW, arsenalPillH;
+    private int flightPillX, flightPillY, flightPillW, flightPillH;
+    private int safeBasePillX, safeBasePillY, safeBasePillW, safeBasePillH;
+    private int profileBarX, profileBarY, profilePillW, profilePillH;
     private boolean hasOriginPill = false;
 
     private static final String[] BASE_SLICE_KEYS = {
@@ -133,7 +142,16 @@ public final class JoJoRadialWheelScreen extends Screen {
         final double dist = Math.hypot(dx, dy);
 
         hasOriginPill = (standType == net.arna.jcraft.api.registry.JStandTypeRegistry.ORIGIN.get());
+        final CommonStandComponent standComp = player != null ? JComponentPlatformUtils.getStandComponent(player) : null;
+        final boolean flightOn = standComp != null && standComp.isOriginSovereignFlight();
+        final boolean safeBaseOn = standComp != null && standComp.isOriginSafeBase();
         boolean prevArsenal = hoveringArsenal;
+        boolean prevFlight = hoveringFlight;
+        boolean prevSafeBase = hoveringSafeBase;
+        int prevProfileIdx = hoveringProfileIdx;
+        hoveringFlight = false;
+        hoveringSafeBase = false;
+        hoveringProfileIdx = -1;
         if (hasOriginPill) {
             Component arsenalPill = Component.translatable("jcraft.radial.origin_arsenal");
             arsenalPillW = Math.max(66, this.font.width(arsenalPill) + 14);
@@ -142,21 +160,59 @@ public final class JoJoRadialWheelScreen extends Screen {
             arsenalPillY = cy + 16;
             hoveringArsenal = mouseX >= arsenalPillX && mouseX <= arsenalPillX + arsenalPillW
                     && mouseY >= arsenalPillY && mouseY <= arsenalPillY + arsenalPillH;
+
+            final int approxBoxW = radius < 64 ? 54 : (totalSlices > 8 ? 60 : 68);
+            final int rightWheelEdge = cx + radius + approxBoxW / 2;
+            final int sideGap = this.width - rightWheelEdge - 8;
+            final int quickW = sideGap >= 74 ? Math.min(88, sideGap) : Math.min(82, this.width - 8);
+            final int quickX = sideGap >= 74 ? rightWheelEdge + 8 : (this.width - quickW - 4);
+            final int quickY = sideGap >= 74 ? Math.max(8, cy - 28) : 6;
+
+            flightPillX = quickX;
+            flightPillY = quickY;
+            flightPillW = quickW;
+            flightPillH = 15;
+            hoveringFlight = mouseX >= flightPillX && mouseX <= flightPillX + flightPillW
+                    && mouseY >= flightPillY && mouseY <= flightPillY + flightPillH;
+
+            safeBasePillX = quickX;
+            safeBasePillY = quickY + 18;
+            safeBasePillW = quickW;
+            safeBasePillH = 15;
+            hoveringSafeBase = mouseX >= safeBasePillX && mouseX <= safeBasePillX + safeBasePillW
+                    && mouseY >= safeBasePillY && mouseY <= safeBasePillY + safeBasePillH;
+
+            profileBarX = quickX;
+            profileBarY = quickY + 36;
+            profilePillW = Math.max(15, (quickW - 6) / 4);
+            profilePillH = 14;
+            for (int p = 0; p < 4; p++) {
+                int px = profileBarX + p * (profilePillW + 2);
+                if (mouseX >= px && mouseX <= px + profilePillW
+                        && mouseY >= profileBarY && mouseY <= profileBarY + profilePillH) {
+                    hoveringProfileIdx = p;
+                    break;
+                }
+            }
         } else {
             hoveringArsenal = false;
         }
-        if (hoveringArsenal && !prevArsenal && player != null) {
+        if (((hoveringArsenal && !prevArsenal)
+                || (hoveringFlight && !prevFlight)
+                || (hoveringSafeBase && !prevSafeBase)
+                || (hoveringProfileIdx >= 0 && hoveringProfileIdx != prevProfileIdx)) && player != null) {
             player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.25F, 1.6F);
         }
 
+        boolean hoveringQuick = hoveringArsenal || hoveringFlight || hoveringSafeBase || hoveringProfileIdx >= 0;
         boolean prevCenter = hoveringCenter;
-        hoveringCenter = !hoveringArsenal && Math.abs(dx) <= 32 && Math.abs(dy) <= 14;
+        hoveringCenter = !hoveringQuick && Math.abs(dx) <= 32 && Math.abs(dy) <= 14;
         if (hoveringCenter && !prevCenter && player != null) {
             player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.25F, 1.6F);
         }
 
         final double minHoverDist = Math.max(20.0, radius * 0.30);
-        if (!hoveringCenter && !hoveringArsenal && dist >= minHoverDist) {
+        if (!hoveringCenter && !hoveringQuick && dist >= minHoverDist) {
             double angle = Math.atan2(dy, dx) + Math.PI / 2.0;
             if (angle < 0) angle += Math.PI * 2.0;
             int newSlice = ((int) Math.floor((angle + Math.PI / totalSlices) / (Math.PI * 2.0 / totalSlices))) % totalSlices;
@@ -188,7 +244,7 @@ public final class JoJoRadialWheelScreen extends Screen {
         graphics.centeredText(this.font, Component.translatable("jcraft.radial.guide_center"), cx, cy - 4,
                 hoveringCenter ? 0xFFFDE047 : 0xFFFDE68A);
 
-        // Interactive clickable Origin Arsenal pill directly below center medallion
+        // Interactive clickable Origin Arsenal pill + Origin quick toggles
         if (hasOriginPill) {
             Component arsenalPill = Component.translatable("jcraft.radial.origin_arsenal");
             int aBg = hoveringArsenal ? 0xEE4C1D95 : 0xDD240F42;
@@ -197,6 +253,36 @@ public final class JoJoRadialWheelScreen extends Screen {
             graphics.outline(arsenalPillX, arsenalPillY, arsenalPillW, arsenalPillH, aBorder);
             graphics.centeredText(this.font, arsenalPill, cx, arsenalPillY + 3,
                     hoveringArsenal ? 0xFFFDE047 : 0xFFE9D5FF);
+
+            int fBg = hoveringFlight ? 0xEE2E1065 : (flightOn ? 0xDD0F2E28 : 0xCC160C28);
+            int fBorder = hoveringFlight ? 0xFFFDE047 : (flightOn ? 0xFF34D399 : 0x889333EA);
+            int fText = hoveringFlight ? 0xFFFDE047 : (flightOn ? 0xFFA7F3D0 : 0xFFE9D5FF);
+            graphics.fill(flightPillX, flightPillY, flightPillX + flightPillW, flightPillY + flightPillH, fBg);
+            graphics.outline(flightPillX, flightPillY, flightPillW, flightPillH, fBorder);
+            Component flightLabel = Component.translatable(
+                    flightOn ? "jcraft.radial.origin_flight_on" : "jcraft.radial.origin_flight_off");
+            graphics.centeredText(this.font, flightLabel, flightPillX + flightPillW / 2, flightPillY + 4, fText);
+
+            int bBg = hoveringSafeBase ? 0xEE2E1065 : (safeBaseOn ? 0xDD0F2438 : 0xCC160C28);
+            int bBorder = hoveringSafeBase ? 0xFFFDE047 : (safeBaseOn ? 0xFF38BDF8 : 0x889333EA);
+            int bText = hoveringSafeBase ? 0xFFFDE047 : (safeBaseOn ? 0xFFBAE6FD : 0xFFE9D5FF);
+            graphics.fill(safeBasePillX, safeBasePillY, safeBasePillX + safeBasePillW, safeBasePillY + safeBasePillH, bBg);
+            graphics.outline(safeBasePillX, safeBasePillY, safeBasePillW, safeBasePillH, bBorder);
+            Component baseLabel = Component.translatable(
+                    safeBaseOn ? "jcraft.radial.origin_safe_base_on" : "jcraft.radial.origin_safe_base_off");
+            graphics.centeredText(this.font, baseLabel, safeBasePillX + safeBasePillW / 2, safeBasePillY + 4, bText);
+
+            for (int p = 0; p < 4; p++) {
+                int px = profileBarX + p * (profilePillW + 2);
+                boolean hasProf = standComp != null && standComp.getOriginProfile(p) != null;
+                boolean pHov = hoveringProfileIdx == p;
+                int pBg = pHov ? 0xEE3B0764 : (hasProf ? 0xCC1E1036 : 0x77100C1A);
+                int pBorder = pHov ? 0xFFFDE047 : (hasProf ? 0xFFC084FC : 0x444B5563);
+                int pCol = pHov ? 0xFFFDE047 : (hasProf ? 0xFFE9D5FF : 0xFF6B7280);
+                graphics.fill(px, profileBarY, px + profilePillW, profileBarY + profilePillH, pBg);
+                graphics.outline(px, profileBarY, profilePillW, profilePillH, pBorder);
+                graphics.centeredText(this.font, "F" + (p + 1), px + profilePillW / 2, profileBarY + 3, pCol);
+            }
         }
 
         // Dynamic radial cards arranged around the center with smooth open scale-in
@@ -275,6 +361,21 @@ public final class JoJoRadialWheelScreen extends Screen {
         if (hoveringArsenal) {
             footerMsg = Component.translatable("jcraft.radial.open_arsenal");
             footerCol = 0xFFFDE047;
+        } else if (hoveringFlight) {
+            footerMsg = Component.translatable("jcraft.radial.origin_flight.hint");
+            footerCol = flightOn ? 0xFF34D399 : 0xFFFDE68A;
+        } else if (hoveringSafeBase) {
+            footerMsg = Component.translatable("jcraft.radial.origin_safe_base.hint");
+            footerCol = safeBaseOn ? 0xFF38BDF8 : 0xFFFDE68A;
+        } else if (hoveringProfileIdx >= 0) {
+            OriginProfile prof = standComp != null ? standComp.getOriginProfile(hoveringProfileIdx) : null;
+            if (prof != null) {
+                footerMsg = Component.translatable("jcraft.radial.origin_profile_load", hoveringProfileIdx + 1, prof.name());
+                footerCol = 0xFFFDE047;
+            } else {
+                footerMsg = Component.translatable("jcraft.radial.origin_profile_empty", hoveringProfileIdx + 1);
+                footerCol = 0xFF9CA3AF;
+            }
         } else if (hoveringCenter) {
             footerMsg = Component.translatable("jcraft.radial.open_guide");
             footerCol = 0xFFFDE047;
@@ -327,6 +428,18 @@ public final class JoJoRadialWheelScreen extends Screen {
                 Minecraft.getInstance().gui.setScreen(new OriginArsenalScreen(null));
                 return true;
             }
+            if (hoveringFlight && hasOriginPill) {
+                triggerOriginFlightToggle();
+                return true;
+            }
+            if (hoveringSafeBase && hasOriginPill) {
+                triggerOriginSafeBaseToggle();
+                return true;
+            }
+            if (hoveringProfileIdx >= 0 && hasOriginPill) {
+                triggerOriginQuickProfile(hoveringProfileIdx);
+                return true;
+            }
             if (hoveringCenter) {
                 Minecraft.getInstance().gui.setScreen(new StandGuideScreen(null));
                 return true;
@@ -373,7 +486,62 @@ public final class JoJoRadialWheelScreen extends Screen {
                 return true;
             }
         }
+        if (hasOriginPill) {
+            if (key == InputConstants.KEY_F) {
+                triggerOriginFlightToggle();
+                return true;
+            }
+            if (key == InputConstants.KEY_B) {
+                triggerOriginSafeBaseToggle();
+                return true;
+            }
+            if (key >= InputConstants.KEY_F1 && key <= InputConstants.KEY_F4) {
+                triggerOriginQuickProfile(key - InputConstants.KEY_F1);
+                return true;
+            }
+        }
         return super.keyPressed(event);
+    }
+
+    private void triggerOriginFlightToggle() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) {
+            CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
+            boolean next = !comp.isOriginSovereignFlight();
+            comp.setOriginSovereignFlight(next);
+            if (JUtils.getStand(player) instanceof OriginEntity origin) {
+                origin.setSovereignFlight(next);
+            }
+            player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.35F, next ? 1.35F : 0.90F);
+        }
+        OriginLoadoutPacket.sendToggleFlight();
+    }
+
+    private void triggerOriginSafeBaseToggle() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) {
+            CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
+            boolean next = !comp.isOriginSafeBase();
+            comp.setOriginSafeBase(next);
+            player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.35F, next ? 1.25F : 0.85F);
+        }
+        OriginLoadoutPacket.sendToggleSafeBase();
+    }
+
+    private void triggerOriginQuickProfile(int idx) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null) {
+            return;
+        }
+        CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
+        OriginProfile prof = comp.getOriginProfile(idx);
+        if (prof == null) {
+            player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.25F, 0.70F);
+            return;
+        }
+        OriginLoadoutPacket.sendLoadProfile(idx);
+        player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.40F, 1.45F);
+        onClose();
     }
 
     @Override

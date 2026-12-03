@@ -44,6 +44,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AnvilBlock;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CraftingTableBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.EnderChestBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.GrindstoneBlock;
+import net.minecraft.world.level.block.StonecutterBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -903,7 +914,7 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
         final float strength = getBlockDestructionMultiplier(attacker) * JServerConfig.BLOCK_BREAKAGE_MULTIPLIER.getValue();
         final Object2FloatMap<com.mojang.datafixers.util.Pair<BlockPos, Direction>> breakages = new Object2FloatOpenHashMap<>();
 
-        if (mayBreak(user, hitPos)) {
+        if (mayBreak(user, hitPos) && !isProtectedFromCasualPunch(level, hitPos, user)) {
             final float breakage = JBlockBreaker.calcBreakage(level, hitPos, strength);
             if (breakage > 0.0f) {
                 breakages.put(com.mojang.datafixers.util.Pair.of(hitPos, hitFace), breakage);
@@ -913,7 +924,7 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
         if (attacker.getBaseEntity() instanceof StandEntity<?, ?>) {
             if (!breakages.isEmpty()) {
                 for (final BlockPos neighbor : visibleImpactNeighbors(level, attacker, hit)) {
-                    if (!mayBreak(user, neighbor)) continue;
+                    if (!mayBreak(user, neighbor) || isProtectedFromCasualPunch(level, neighbor, user)) continue;
                     final float damage = JBlockBreaker.calcBreakage(level, neighbor, strength);
                     if (damage > 0.0f) {
                         breakages.put(com.mojang.datafixers.util.Pair.of(neighbor, hitFace), damage);
@@ -934,7 +945,7 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
                 if (neighborCenter.subtract(hitLoc).dot(aimDir) > 0.35 || eyePos.distanceToSqr(neighborCenter) > maxNeighborDistSq) {
                     continue;
                 }
-                if (!mayBreak(user, neighbor)) {
+                if (!mayBreak(user, neighbor) || isProtectedFromCasualPunch(level, neighbor, user)) {
                     continue;
                 }
                 final BlockHitResult los = level.clip(new ClipContext(
@@ -952,6 +963,30 @@ public abstract class AbstractSimpleAttack<T extends AbstractSimpleAttack<T, A>,
         if (!breakages.isEmpty()) {
             JBlockBreaker.setBreakStateDirectional(level, user, breakages);
         }
+    }
+
+    /**
+     * Prevents casual missed punches from smashing chests, workstations, doors, beds,
+     * or any block when Origin's Safe Base protection toggle is active.
+     */
+    protected static boolean isProtectedFromCasualPunch(final Level level, final BlockPos pos, final LivingEntity user) {
+        if (user instanceof Player && JComponentPlatformUtils.getStandComponent(user).isOriginSafeBase()) {
+            return true;
+        }
+        if (level.getBlockEntity(pos) != null) {
+            return true;
+        }
+        final BlockState state = level.getBlockState(pos);
+        final Block block = state.getBlock();
+        return block instanceof DoorBlock
+                || block instanceof TrapDoorBlock
+                || block instanceof FenceGateBlock
+                || block instanceof BedBlock
+                || block instanceof CraftingTableBlock
+                || block instanceof AnvilBlock
+                || block instanceof EnderChestBlock
+                || block instanceof GrindstoneBlock
+                || block instanceof StonecutterBlock;
     }
 
     protected static List<BlockPos> visibleImpactNeighbors(final Level level, final IAttacker<?, ?> attacker,

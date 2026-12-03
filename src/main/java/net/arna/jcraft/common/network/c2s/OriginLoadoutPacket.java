@@ -6,6 +6,7 @@ import net.arna.jcraft.JCraft;
 import net.arna.jcraft.api.attack.enums.MoveClass;
 import net.arna.jcraft.api.component.living.CommonCooldownsComponent;
 import net.arna.jcraft.api.component.living.CommonStandComponent;
+import net.arna.jcraft.api.misc.ConditionalFlightHandler;
 import net.arna.jcraft.api.registry.JPacketRegistry;
 import net.arna.jcraft.api.registry.JSoundRegistry;
 import net.arna.jcraft.api.registry.JStandTypeRegistry;
@@ -47,6 +48,8 @@ public final class OriginLoadoutPacket {
     public static final int ACTION_CLEAR_PROFILE = 7;
     public static final int ACTION_RENAME_PROFILE = 8;
     public static final int ACTION_IMPORT_BUILD = 9;
+    public static final int ACTION_TOGGLE_FLIGHT = 10;
+    public static final int ACTION_TOGGLE_SAFE_BASE = 11;
 
     private static final Map<UUID, Boolean> LAST_COMBAT_LOCK = new ConcurrentHashMap<>();
 
@@ -169,11 +172,30 @@ public final class OriginLoadoutPacket {
         JNetwork.sendToServer(JPacketRegistry.C2S_ORIGIN_LOADOUT, buf);
     }
 
+    public static void sendToggleFlight() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeVarInt(ACTION_TOGGLE_FLIGHT);
+        JNetwork.sendToServer(JPacketRegistry.C2S_ORIGIN_LOADOUT, buf);
+    }
+
+    public static void sendToggleSafeBase() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        buf.writeVarInt(ACTION_TOGGLE_SAFE_BASE);
+        JNetwork.sendToServer(JPacketRegistry.C2S_ORIGIN_LOADOUT, buf);
+    }
+
     /**
-     * Checks whether gameplay-affecting loadout swaps are locked in PvP/Survival (Creative bypasses locks).
+     * Checks whether gameplay-affecting loadout swaps are locked in PvP/Survival (Creative or Sandbox bypass locks).
      */
     public static @Nullable Component getLoadoutLockReason(final ServerPlayer player) {
         if (player.isCreative()) {
+            return null;
+        }
+        if (JServerConfig.ORIGIN_SANDBOX_MODE.getValue()) {
+            if (JUtils.getStand(player) instanceof OriginEntity origin
+                    && (origin.getTETime() > 0 || origin.getAccelTime() > 0)) {
+                return Component.translatable("jcraft.origin.arsenal.locked_busy");
+            }
             return null;
         }
         if (JCraft.wasRecentlyAttacked(player.getCombatTracker())) {
@@ -267,9 +289,13 @@ public final class OriginLoadoutPacket {
             }
 
             boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-            int maxUltimates = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+            int maxUltimates = OriginSkillCatalog.getEffectiveMaxUltimates();
             boolean changed = false;
             Component notify = null;
+            if (affectsCombatLoadout && JServerConfig.ORIGIN_SANDBOX_MODE.getValue()
+                    && JUtils.getStand(player) instanceof OriginEntity origin && origin.getMoveStun() > 0) {
+                origin.cancelMove(false);
+            }
 
             switch (action) {
                 case ACTION_SET_SLOT -> {
@@ -393,6 +419,30 @@ public final class OriginLoadoutPacket {
                         changed = true;
                         notify = Component.translatable("jcraft.origin.profile.code_imported");
                     }
+                }
+                case ACTION_TOGGLE_FLIGHT -> {
+                    boolean nextFlight = !standComp.isOriginSovereignFlight();
+                    standComp.setOriginSovereignFlight(nextFlight);
+                    if (JUtils.getStand(player) instanceof OriginEntity origin) {
+                        origin.setSovereignFlight(nextFlight);
+                    }
+                    if (nextFlight) {
+                        ConditionalFlightHandler.engageFlightIfAllowed(player);
+                    } else {
+                        ConditionalFlightHandler.revokeStaleFlightIfNotAllowed(player);
+                    }
+                    changed = true;
+                    notify = Component.translatable(nextFlight
+                            ? "jcraft.origin.toggle.flight_on"
+                            : "jcraft.origin.toggle.flight_off");
+                }
+                case ACTION_TOGGLE_SAFE_BASE -> {
+                    boolean nextSafe = !standComp.isOriginSafeBase();
+                    standComp.setOriginSafeBase(nextSafe);
+                    changed = true;
+                    notify = Component.translatable(nextSafe
+                            ? "jcraft.origin.toggle.safe_base_on"
+                            : "jcraft.origin.toggle.safe_base_off");
                 }
                 default -> {}
             }

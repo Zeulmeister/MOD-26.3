@@ -26,10 +26,14 @@ import net.arna.jcraft.common.entity.projectile.ScalpelProjectile;
 import net.arna.jcraft.common.entity.stand.KingCrimsonEntity;
 import net.arna.jcraft.common.gravity.api.GravityChangerAPI;
 import net.arna.jcraft.common.gravity.util.RotationUtil;
+import net.arna.jcraft.common.item.DiscCaseItem;
 import net.arna.jcraft.common.item.GasCanItem;
 import net.arna.jcraft.common.item.KnifeBundleItem;
 import net.arna.jcraft.common.item.KnifeItem;
 import net.arna.jcraft.common.item.ScalpelItem;
+import net.arna.jcraft.common.item.SpecDiscItem;
+import net.arna.jcraft.common.item.StandArrowItem;
+import net.arna.jcraft.common.item.StandDiscItem;
 import net.arna.jcraft.common.network.s2c.JExplosionPacket;
 import net.arna.jcraft.common.network.s2c.PlayerAnimPacket;
 import net.arna.jcraft.common.network.s2c.ServerChannelFeedbackPacket;
@@ -46,6 +50,7 @@ import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.ClickEvent;
@@ -84,6 +89,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
@@ -1080,16 +1086,48 @@ public final class JUtils {
         return pred.test(state);
     }
 
+    private static final net.minecraft.tags.TagKey<Item> UNTHROWABLE_ITEM_TAG =
+            net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM,
+                    Identifier.fromNamespaceAndPath("jcraft", "unthrowable"));
+
+    public static boolean isProtectedFromToss(final @Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty() || stack.is(UNTHROWABLE_ITEM_TAG)) {
+            return true;
+        }
+        final Item item = stack.getItem();
+        // Intentional JCraft projectile weapons
+        if (item instanceof KnifeItem || item instanceof ScalpelItem || item instanceof GasCanItem) {
+            return false;
+        }
+        if (stack.isDamageableItem()
+                || stack.has(DataComponents.TOOL)
+                || stack.has(DataComponents.WEAPON)
+                || stack.has(DataComponents.EQUIPPABLE)
+                || stack.has(DataComponents.CONTAINER)
+                || stack.has(DataComponents.BUNDLE_CONTENTS)) {
+            return true;
+        }
+        if (item instanceof BlockItem bi && bi.getBlock() instanceof ShulkerBoxBlock) {
+            return true;
+        }
+        return item instanceof StandDiscItem
+                || item instanceof SpecDiscItem
+                || item instanceof DiscCaseItem
+                || item instanceof StandArrowItem
+                || stack.is(Items.TOTEM_OF_UNDYING)
+                || stack.is(Items.NETHER_STAR);
+    }
+
     public static boolean isHoldingSomethingThrowable(LivingEntity user) {
         if (user == null) return false;
 
         final ItemStack mainHandStack = user.getItemInHand(InteractionHand.MAIN_HAND);
-        if (!mainHandStack.isEmpty() && !mainHandStack.is(JTagRegistry.UNTHROWABLE)) {
+        if (!isProtectedFromToss(mainHandStack)) {
             return true;
         }
 
         final ItemStack offHandStack = user.getItemInHand(InteractionHand.OFF_HAND);
-        return !offHandStack.isEmpty() && !offHandStack.is(JTagRegistry.UNTHROWABLE);
+        return !isProtectedFromToss(offHandStack);
     }
 
     /**

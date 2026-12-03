@@ -61,5 +61,17 @@ public interface CommonStandComponent extends JComponent {
 
     void clearOriginProfile(final int index);
 
+    default boolean isOriginSovereignFlight() {
+        return false;
+    }
+
+    default void setOriginSovereignFlight(final boolean enabled) {}
+
+    default boolean isOriginSafeBase() {
+        return false;
+    }
+
+    default void setOriginSafeBase(final boolean enabled) {}
+
     void sync(final Entity entity);
 }

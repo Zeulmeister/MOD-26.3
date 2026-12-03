@@ -35,11 +35,11 @@ public final class TossChargeMove<A extends IAttacker<A, ?>> extends AbstractHol
         if (user == null) return;
 
         ItemStack projectileSource = user.getItemInHand(InteractionHand.MAIN_HAND);
-        if (projectileSource.isEmpty() || projectileSource.is(JTagRegistry.UNTHROWABLE)) {
+        if (JUtils.isProtectedFromToss(projectileSource)) {
             projectileSource = user.getItemInHand(InteractionHand.OFF_HAND);
         }
 
-        if (projectileSource.isEmpty() || projectileSource.is(JTagRegistry.UNTHROWABLE)) return;
+        if (JUtils.isProtectedFromToss(projectileSource)) return;
 
         final ItemStack oldProjectile = stand.getItemInHand(InteractionHand.MAIN_HAND);
         if (!oldProjectile.isEmpty()) return;

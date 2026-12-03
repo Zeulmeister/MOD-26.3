@@ -7,4 +7,8 @@ public interface IFlightCapable {
     int getFlightTime();
 
     void setFlightTime(int time);
+
+    default boolean shouldForceHoverOnAirborne() {
+        return getFlightTime() > 0;
+    }
 }

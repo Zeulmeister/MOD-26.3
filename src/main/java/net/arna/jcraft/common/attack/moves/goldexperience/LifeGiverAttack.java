@@ -22,11 +22,28 @@ import java.util.Set;
 
 public final class LifeGiverAttack<A extends IAttacker<? extends A, ?>> extends AbstractMove<LifeGiverAttack<A>, A> {
     @Setter
-    private LifeGiverType typeToSummon;
+    private LifeGiverType typeToSummon = LifeGiverType.SNAKE;
 
     public LifeGiverAttack(final int cooldown, final int windup, final int duration, final float moveDistance) {
         super(cooldown, windup, duration, moveDistance);
         ranged = true;
+    }
+
+    @Override
+    public void onInitiate(final A attacker) {
+        super.onInitiate(attacker);
+        final LivingEntity user = attacker.getUser();
+        if (user == null) {
+            this.typeToSummon = LifeGiverType.SNAKE;
+            return;
+        }
+        if (!user.onGround()) {
+            this.typeToSummon = LifeGiverType.BUTTERFLY;
+        } else if (user.isShiftKeyDown()) {
+            this.typeToSummon = LifeGiverType.FROG;
+        } else {
+            this.typeToSummon = LifeGiverType.SNAKE;
+        }
     }
 
     @Override

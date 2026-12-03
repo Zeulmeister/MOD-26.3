@@ -85,6 +85,15 @@ public final class OriginPendingLoadoutManager {
         if (player == null || player.isCreative()) {
             return null;
         }
+        if (JServerConfig.ORIGIN_SANDBOX_MODE.getValue()) {
+            if (JUtils.getStand(player) instanceof OriginEntity origin
+                    && (origin.getTETime() > 0 || origin.getAccelTime() > 0)) {
+                String busyMsg = Component.translatable("jcraft.origin.arsenal.locked_busy").getString();
+                String shortLabel = origin.getState().getNativeClipName();
+                return new LockInfo(true, false, shortLabel, null, 1, busyMsg, shortLabel);
+            }
+            return null;
+        }
         if (JUtils.getStand(player) instanceof OriginEntity origin
                 && (origin.getMoveStun() > 0 || origin.getTETime() > 0 || origin.getAccelTime() > 0 || origin.getFlightTime() > 0)) {
             String busyMsg = Component.translatable("jcraft.origin.arsenal.locked_busy").getString();
@@ -158,7 +167,7 @@ public final class OriginPendingLoadoutManager {
                 OriginSkillCatalog.SkillEntry eq = origin.getEquippedSkill(slot);
                 if (eq != null) {
                     CooldownType resolved = OriginEntity.resolveBoundCooldownType(
-                            slot, eq.sourceSlot(), eq.sourceEntry().getCooldownType());
+                            slot, eq.sourceSlot(), eq.sourceEntry().getCooldownType(), JServerConfig.ORIGIN_SANDBOX_MODE.getValue());
                     if (resolved == ct) {
                         return eq.templateMove().getName().getString();
                     }
@@ -339,7 +348,7 @@ public final class OriginPendingLoadoutManager {
 
     private static void sendPendingActionToServer(final PendingAction action) {
         final boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        final int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        final int maxUlts = OriginSkillCatalog.getEffectiveMaxUltimates();
         switch (action) {
             case SyncAllAction syncAll -> OriginLoadoutPacket.sendSyncAll(sanitizeToMap(syncAll.loadout(), freeBinds, maxUlts));
             case LoadProfileAction loadProf -> OriginLoadoutPacket.sendLoadProfile(loadProf.slotIdx());
@@ -360,7 +369,7 @@ public final class OriginPendingLoadoutManager {
             final CommonStandComponent comp,
             final PendingAction action) {
         final boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        final int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        final int maxUlts = OriginSkillCatalog.getEffectiveMaxUltimates();
 
         switch (action) {
             case SyncAllAction syncAll -> comp.setOriginLoadout(sanitizeToMap(syncAll.loadout(), freeBinds, maxUlts));

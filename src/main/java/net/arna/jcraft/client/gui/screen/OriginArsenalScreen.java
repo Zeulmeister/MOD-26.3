@@ -126,6 +126,8 @@ public class OriginArsenalScreen extends Screen {
     private int listX, listW, tabBarY, contentTop, contentBottom;
     private int catBarY, presetBarY, listY, listBottom;
     private PillRect footerSynergyBadge;
+    private PillRect flightTogglePill;
+    private PillRect safeBaseTogglePill;
 
     private @Nullable OriginSkillCatalog.SkillEntry hoveredSkill;
     private @Nullable String statusMessage;
@@ -380,11 +382,19 @@ public class OriginArsenalScreen extends Screen {
         this.panelLeft = (this.width - this.panelW) / 2;
         this.panelTop = (this.height - this.panelH) / 2;
 
+        int footerY = this.panelTop + this.panelH - 19;
         this.leftColX = this.panelLeft + 6;
         this.leftColW = Mth.clamp((int) (this.panelW * 0.30f), 94, 172);
         this.leftRowStartY = this.panelTop + 29;
-        this.slotPitch = Math.max(17, Math.min(24, (this.panelH - 36) / MoveClass.values().length));
-        this.slotH = this.slotPitch - 2;
+        this.slotPitch = Math.max(14, Math.min(22, (footerY - this.leftRowStartY - 3) / MoveClass.values().length));
+        this.slotH = Math.max(12, this.slotPitch - 2);
+
+        int toggleGap = 3;
+        int flightW = (this.leftColW - toggleGap) / 2;
+        this.flightTogglePill = new PillRect(this.leftColX, footerY, flightW, 15, this::toggleOriginFlight);
+        this.safeBaseTogglePill = new PillRect(
+                this.leftColX + flightW + toggleGap, footerY,
+                this.leftColW - flightW - toggleGap, 15, this::toggleOriginSafeBase);
 
         this.listX = this.leftColX + this.leftColW + 8;
         this.listW = Math.max(120, this.panelLeft + this.panelW - 6 - this.listX);
@@ -447,7 +457,6 @@ public class OriginArsenalScreen extends Screen {
         this.listBottom = Math.max(this.listY + 28, this.contentBottom - 2);
 
         // Footer controls: bounded strictly within [listX, listX + listW] for all GUI scales
-        int footerY = this.panelTop + this.panelH - 19;
         int footArrowW = this.listW < 230 ? 15 : 18;
         this.scrollUpBtn = this.addRenderableWidget(Button.builder(Component.literal("▲"), b -> moveSkillCursor(-1))
                 .bounds(this.listX, footerY, footArrowW, 15).build());
@@ -758,7 +767,7 @@ public class OriginArsenalScreen extends Screen {
             return;
         }
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        int maxUlts = OriginSkillCatalog.getEffectiveMaxUltimates();
         EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> sanitized =
                 OriginSkillCatalog.sanitizeLoadout(decoded.slots(), freeBinds, maxUlts);
         EnumMap<MoveClass, String> cleanMap = new EnumMap<>(MoveClass.class);
@@ -841,7 +850,7 @@ public class OriginArsenalScreen extends Screen {
             return;
         }
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        int maxUlts = OriginSkillCatalog.getEffectiveMaxUltimates();
         EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> sanitized =
                 OriginSkillCatalog.sanitizeLoadout(prof.slots(), freeBinds, maxUlts);
         EnumMap<MoveClass, String> cleanMap = new EnumMap<>(MoveClass.class);
@@ -936,7 +945,7 @@ public class OriginArsenalScreen extends Screen {
     private void applyPreset(OriginSkillCatalog.LoadoutPreset preset) {
         OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        int maxUlts = OriginSkillCatalog.getEffectiveMaxUltimates();
         EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> sanitized =
                 OriginSkillCatalog.sanitizeLoadout(preset.slots(), freeBinds, maxUlts);
         EnumMap<MoveClass, String> nextMap = new EnumMap<>(MoveClass.class);
@@ -990,7 +999,7 @@ public class OriginArsenalScreen extends Screen {
     private void assignSkillToSelectedSlot(OriginSkillCatalog.SkillEntry entry) {
         OriginPendingLoadoutManager.LockInfo lock = getClientLockInfo();
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        int maxUlts = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        int maxUlts = OriginSkillCatalog.getEffectiveMaxUltimates();
 
         MoveClass prevOwner = OriginSkillCatalog.findSlotContaining(localLoadout, selectedSlot, entry.id());
         if (prevOwner != null) {
@@ -1070,6 +1079,37 @@ public class OriginArsenalScreen extends Screen {
     private void showStatus(String message) {
         this.statusMessage = message;
         this.statusUntilMs = System.currentTimeMillis() + 3500L;
+    }
+
+    private void toggleOriginFlight() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        boolean next = false;
+        if (player != null) {
+            CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
+            next = !comp.isOriginSovereignFlight();
+            comp.setOriginSovereignFlight(next);
+            if (JUtils.getStand(player) instanceof OriginEntity origin) {
+                origin.setSovereignFlight(next);
+            }
+        }
+        OriginLoadoutPacket.sendToggleFlight();
+        playUiClick();
+        showStatus((next ? "✦ " : "• ") + Component.translatable(
+                next ? "jcraft.origin.arsenal.flight_enabled" : "jcraft.origin.arsenal.flight_disabled").getString());
+    }
+
+    private void toggleOriginSafeBase() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        boolean next = false;
+        if (player != null) {
+            CommonStandComponent comp = JComponentPlatformUtils.getStandComponent(player);
+            next = !comp.isOriginSafeBase();
+            comp.setOriginSafeBase(next);
+        }
+        OriginLoadoutPacket.sendToggleSafeBase();
+        playUiClick();
+        showStatus((next ? "🛡 " : "• ") + Component.translatable(
+                next ? "jcraft.origin.arsenal.safe_base_enabled" : "jcraft.origin.arsenal.safe_base_disabled").getString());
     }
 
     private static void playBindSound() {
@@ -1182,6 +1222,14 @@ public class OriginArsenalScreen extends Screen {
             if (footerSynergyBadge != null && footerSynergyBadge.contains(mx, my)) {
                 footerSynergyBadge.action().run();
                 playUiClick();
+                return true;
+            }
+            if (flightTogglePill != null && flightTogglePill.contains(mx, my)) {
+                flightTogglePill.action().run();
+                return true;
+            }
+            if (safeBaseTogglePill != null && safeBaseTogglePill.contains(mx, my)) {
+                safeBaseTogglePill.action().run();
                 return true;
             }
 
@@ -1325,6 +1373,14 @@ public class OriginArsenalScreen extends Screen {
             if (key == InputConstants.KEY_PAGEDOWN) {
                 return scrollBy(SCROLL_STEP * 4);
             }
+            if (key == InputConstants.KEY_F) {
+                toggleOriginFlight();
+                return true;
+            }
+            if (key == InputConstants.KEY_B) {
+                toggleOriginSafeBase();
+                return true;
+            }
             if (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9) {
                 int idx = key - InputConstants.KEY_1;
                 MoveClass[] values = MoveClass.values();
@@ -1363,12 +1419,14 @@ public class OriginArsenalScreen extends Screen {
         gui.text(this.font, OriginArsenalUi.fitText(this.font, titleStr, (int) ((leftColW + 6) / 0.90f)), 0, 0, 0xFFE9D5FF, false);
         hPose.popMatrix();
 
-        String modeShort = freeBinds ? "Free: ON" : "Strict";
+        boolean sandbox = JServerConfig.ORIGIN_SANDBOX_MODE.getValue();
+        String modeShort = freeBinds ? (sandbox ? "Sandbox: ON" : "Free: ON") : "Strict";
         int modeW = Math.round(this.font.width(modeShort) * 0.78f);
         hPose.pushMatrix();
         hPose.translate(panelLeft + panelW - 8 - modeW, panelTop + 6);
         hPose.scale(0.78f, 0.78f);
-        gui.text(this.font, modeShort, 0, 0, freeBinds ? 0xFF34D399 : 0xFFFBBF24, false);
+        gui.text(this.font, modeShort, 0, 0,
+                freeBinds ? (sandbox ? 0xFF38BDF8 : 0xFF34D399) : 0xFFFBBF24, false);
         hPose.popMatrix();
 
         String stepHint = Component.translatable("jcraft.origin.arsenal.hint").getString();
@@ -1545,6 +1603,37 @@ public class OriginArsenalScreen extends Screen {
             gui.text(this.font, OriginArsenalUi.fitText(this.font, synLine, (int) (listW / 0.80f)), 0, 0,
                     cachedSynergies.activeCount() > 0 ? 0xFF34D399 : 0xFFA78BFA, false);
             dPose.popMatrix();
+        }
+
+        if (flightTogglePill != null && safeBaseTogglePill != null) {
+            LocalPlayer lp = Minecraft.getInstance().player;
+            CommonStandComponent comp = lp != null ? JComponentPlatformUtils.getStandComponent(lp) : null;
+            boolean flightOn = comp != null && comp.isOriginSovereignFlight();
+            boolean safeOn = comp != null && comp.isOriginSafeBase();
+
+            boolean fHov = flightTogglePill.contains(mouseX, mouseY);
+            gui.fill(flightTogglePill.x(), flightTogglePill.y(),
+                    flightTogglePill.x() + flightTogglePill.w(), flightTogglePill.y() + flightTogglePill.h(),
+                    fHov ? 0xEE2E1065 : (flightOn ? 0xDD0F2E28 : 0xAA160C28));
+            gui.outline(flightTogglePill.x(), flightTogglePill.y(), flightTogglePill.w(), flightTogglePill.h(),
+                    fHov ? 0xFFFDE047 : (flightOn ? 0xFF34D399 : 0x667C3AED));
+            OriginArsenalUi.drawScaledCenteredText(gui, this.font,
+                    Component.translatable(flightOn ? "jcraft.origin.arsenal.flight_on" : "jcraft.origin.arsenal.flight_off").getString(),
+                    flightTogglePill.x() + flightTogglePill.w() / 2.0f, flightTogglePill.y() + 4.0f,
+                    0.72f, flightTogglePill.w() - 4,
+                    fHov ? 0xFFFDE047 : (flightOn ? 0xFFA7F3D0 : 0xFFE9D5FF));
+
+            boolean bHov = safeBaseTogglePill.contains(mouseX, mouseY);
+            gui.fill(safeBaseTogglePill.x(), safeBaseTogglePill.y(),
+                    safeBaseTogglePill.x() + safeBaseTogglePill.w(), safeBaseTogglePill.y() + safeBaseTogglePill.h(),
+                    bHov ? 0xEE2E1065 : (safeOn ? 0xDD0F2438 : 0xAA160C28));
+            gui.outline(safeBaseTogglePill.x(), safeBaseTogglePill.y(), safeBaseTogglePill.w(), safeBaseTogglePill.h(),
+                    bHov ? 0xFFFDE047 : (safeOn ? 0xFF38BDF8 : 0x667C3AED));
+            OriginArsenalUi.drawScaledCenteredText(gui, this.font,
+                    Component.translatable(safeOn ? "jcraft.origin.arsenal.safe_base_on" : "jcraft.origin.arsenal.safe_base_off").getString(),
+                    safeBaseTogglePill.x() + safeBaseTogglePill.w() / 2.0f, safeBaseTogglePill.y() + 4.0f,
+                    0.72f, safeBaseTogglePill.w() - 4,
+                    bHov ? 0xFFFDE047 : (safeOn ? 0xFFBAE6FD : 0xFFE9D5FF));
         }
 
         if (footerSynergyBadge != null) {

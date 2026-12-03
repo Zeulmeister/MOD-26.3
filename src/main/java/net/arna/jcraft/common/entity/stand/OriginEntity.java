@@ -27,6 +27,7 @@ import net.arna.jcraft.api.registry.JStandTypeRegistry;
 import net.arna.jcraft.api.stand.IFlightCapable;
 import net.arna.jcraft.api.stand.IIceLanceCapable;
 import net.arna.jcraft.api.stand.IInhaleCapable;
+import net.arna.jcraft.api.stand.IInversionCapable;
 import net.arna.jcraft.api.stand.IIronCapable;
 import net.arna.jcraft.api.stand.IOverwriteCapable;
 import net.arna.jcraft.api.stand.IPoisonCapsuleCapable;
@@ -51,14 +52,14 @@ import net.arna.jcraft.common.attack.moves.shared.TossChargeMove;
 import net.arna.jcraft.common.attack.moves.shared.TossMove;
 import net.arna.jcraft.common.config.JServerConfig;
 import net.arna.jcraft.common.entity.projectile.LargeIcicleProjectile;
+import net.arna.jcraft.common.stand.OriginParticleEffects;
 import net.arna.jcraft.common.stand.OriginSkillCatalog;
 import net.arna.jcraft.common.stand.OriginSynergy;
+import net.arna.jcraft.common.stand.OriginTimeAccelSupport;
 import net.arna.jcraft.common.util.JParticleType;
 import net.arna.jcraft.common.util.StandAnimationState;
 import net.arna.jcraft.platform.JComponentPlatformUtils;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.DustParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -67,11 +68,15 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -81,8 +86,10 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -95,7 +102,7 @@ import java.util.function.Predicate;
  */
 public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         implements ITimeEraseCapable, ITimeAccelCapable, IOverwriteCapable, IFlightCapable, IInhaleCapable,
-        IIronCapable, IPoisonCapsuleCapable, IIceLanceCapable, IRevolverCapable {
+        IIronCapable, IPoisonCapsuleCapable, IIceLanceCapable, IRevolverCapable, IInversionCapable {
 
     public static final MoveSet<OriginEntity, State> MOVESET = MoveSetManager.create(
             JStandTypeRegistry.ORIGIN, OriginEntity::registerMoves, OriginEntity.class, State.class);
@@ -248,7 +255,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                     Component.translatable("move.jcraft.origin.default.utility.description")
             );
 
-    public static final TossMove<OriginEntity> TOSS = new TossMove<OriginEntity>(0, 6, 12, 1.4f)
+    public static final TossMove<OriginEntity> TOSS = new TossMove<OriginEntity>(0, 6, 12, 1.0f, 0.25f, 0.5f)
             .withInfo(
                     Component.translatable("move.jcraft.origin.default.toss.name"),
                     Component.translatable("move.jcraft.origin.default.toss.description")
@@ -293,6 +300,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     private static final EntityDataAccessor<Optional<BlockPos>> SIPHON_POS = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
     private static final EntityDataAccessor<String> BORROWED_ANIM = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Boolean> TS_WINDUP_AIR_HOLD = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> SOVEREIGN_FLIGHT = SynchedEntityData.defineId(OriginEntity.class, EntityDataSerializers.BOOLEAN);
 
     private static final Map<String, AzCommand> BORROWED_COMMAND_CACHE = new ConcurrentHashMap<>();
     private static volatile Predicate<OriginEntity> localFirstPersonPredicate = origin -> false;
@@ -309,10 +317,13 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     private boolean appliedFreeBinds = true;
     private int appliedMaxUltimates = -1;
     private int appliedCatalogGeneration = -1;
+    private boolean appliedSandboxMode = false;
     private final EnumMap<MoveClass, OriginSkillCatalog.SkillEntry> activeSkills = new EnumMap<>(MoveClass.class);
     private final Map<AbstractMove<?, ?>, String> borrowedAnimByMove = new IdentityHashMap<>();
+    private final List<Inversion> inversions = new ArrayList<>();
     private OriginSynergy.SynergySummary activeSynergies = OriginSynergy.SynergySummary.EMPTY;
     private boolean uiPreview = false;
+    private boolean wasAccelStepBoosted = false;
     private int bisectChargeTime = 0;
     private AbstractPurpleHazeEntity.PoisonType poisonType = AbstractPurpleHazeEntity.PoisonType.HARMING;
     private WeakReference<LargeIcicleProjectile> lastLargeIcicle = new WeakReference<>(null);
@@ -346,6 +357,15 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         builder.define(SIPHON_POS, Optional.empty());
         builder.define(BORROWED_ANIM, "");
         builder.define(TS_WINDUP_AIR_HOLD, false);
+        builder.define(SOVEREIGN_FLIGHT, false);
+    }
+
+    public boolean isSovereignFlight() {
+        return entityData.get(SOVEREIGN_FLIGHT);
+    }
+
+    public void setSovereignFlight(final boolean enabled) {
+        entityData.set(SOVEREIGN_FLIGHT, enabled);
     }
 
     public boolean isTimeStopWindupAirHold() {
@@ -483,8 +503,10 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
      */
     public void rebuildLoadoutFromUser(final CommonStandComponent userComp) {
         setCustomGlowRgb(userComp.getOriginGlowRgb());
+        setSovereignFlight(userComp.isOriginSovereignFlight());
         boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-        int maxUltimates = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+        int maxUltimates = OriginSkillCatalog.getEffectiveMaxUltimates();
+        boolean sandboxMode = JServerConfig.ORIGIN_SANDBOX_MODE.getValue();
         EnumMap<MoveClass, String> rawSlots = new EnumMap<>(MoveClass.class);
         for (MoveClass slot : MoveClass.values()) {
             rawSlots.put(slot, userComp.getOriginSlot(slot));
@@ -511,7 +533,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             AbstractGrabAttack.configureHitStateWithFallback(copied, State.class, State.GRAB_HIT);
             State mainState = OriginSkillCatalog.pickAnimState(slot, copied);
             CooldownType sourceCooldown = resolved.sourceEntry().getCooldownType();
-            CooldownType cooldownType = resolveBoundCooldownType(slot, resolved.sourceSlot(), sourceCooldown);
+            CooldownType cooldownType = resolveBoundCooldownType(slot, resolved.sourceSlot(), sourceCooldown, sandboxMode);
 
             MoveMap.Entry<OriginEntity, State> entry = registerCopiedMove(rebuilt, slot, copied, cooldownType, mainState);
             if (copied.getFollowup() != null) {
@@ -519,7 +541,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                         ? resolved.sourceEntry().getFollowup().getCooldownType()
                         : sourceCooldown;
                 entry.withFollowup(
-                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd),
+                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd, sandboxMode),
                         OriginSkillCatalog.pickAnimState(slot, copied.getFollowup()));
             }
             if (copied.getCrouchingVariant() != null) {
@@ -527,7 +549,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                         ? resolved.sourceEntry().getCrouchingVariant().getCooldownType()
                         : sourceCooldown;
                 entry.withCrouchingVariant(
-                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd),
+                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd, sandboxMode),
                         OriginSkillCatalog.pickAnimState(slot, copied.getCrouchingVariant()));
             }
             if (copied.getAerialVariant() != null) {
@@ -535,7 +557,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
                         ? resolved.sourceEntry().getAerialVariant().getCooldownType()
                         : sourceCooldown;
                 entry.withAerialVariant(
-                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd),
+                        resolveBoundCooldownType(slot, resolved.sourceSlot(), childSourceCd, sandboxMode),
                         OriginSkillCatalog.pickAnimState(slot, copied.getAerialVariant()));
             }
         }
@@ -553,6 +575,7 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         appliedFreeBinds = freeBinds;
         appliedMaxUltimates = maxUltimates;
         appliedCatalogGeneration = OriginSkillCatalog.getCatalogGeneration();
+        appliedSandboxMode = sandboxMode;
     }
 
     private void registerBorrowedAnimsForTree(
@@ -655,6 +678,14 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             final MoveClass sourceSlot,
             final @Nullable CooldownType sourceCooldown) {
         return OriginSkillCatalog.resolveBoundCooldownType(targetSlot, sourceSlot, sourceCooldown);
+    }
+
+    public static @Nullable CooldownType resolveBoundCooldownType(
+            final MoveClass targetSlot,
+            final MoveClass sourceSlot,
+            final @Nullable CooldownType sourceCooldown,
+            final boolean independentSlotCooldowns) {
+        return OriginSkillCatalog.resolveBoundCooldownType(targetSlot, sourceSlot, sourceCooldown, independentSlotCooldowns);
     }
 
     @SuppressWarnings("unchecked")
@@ -760,15 +791,20 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         if (hasUser() && getUser() != null) {
             CommonStandComponent userComp = JComponentPlatformUtils.getStandComponent(getUser());
             boolean freeBinds = JServerConfig.ORIGIN_FREE_BINDS.getValue();
-            int maxUltimates = JServerConfig.ORIGIN_MAX_ULTIMATES.getValue();
+            int maxUltimates = OriginSkillCatalog.getEffectiveMaxUltimates();
+            boolean sandboxMode = JServerConfig.ORIGIN_SANDBOX_MODE.getValue();
             if (appliedLoadoutVersion != userComp.getOriginLoadoutVersion()
                     || appliedFreeBinds != freeBinds
                     || appliedMaxUltimates != maxUltimates
                     || appliedCatalogGeneration != OriginSkillCatalog.getCatalogGeneration()
+                    || appliedSandboxMode != sandboxMode
                     || activeSkills.isEmpty()) {
                 rebuildLoadoutFromUser(userComp);
             }
             if (!level().isClientSide()) {
+                if (isSovereignFlight() != userComp.isOriginSovereignFlight()) {
+                    setSovereignFlight(userComp.isOriginSovereignFlight());
+                }
                 syncUserSynergyAttributes(getUser(), true);
                 if (tickCount % 10 == 0 && !isMetallicaInvisible() && getIron() < getMaxIron()) {
                     addIron(1.0f);
@@ -777,6 +813,44 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         }
 
         super.tick();
+
+        if (hasUser() && getUser() != null) {
+            wasAccelStepBoosted = OriginTimeAccelSupport.tick(this, getUser(), wasAccelStepBoosted);
+        }
+
+        if (!level().isClientSide() && isRemoteAndControllable()
+                && hasUser() && getUser() instanceof Player userPlayer && userPlayer.isAlive()) {
+            for (ItemEntity item : level().getEntitiesOfClass(ItemEntity.class, getBoundingBox().inflate(3.5))) {
+                if (!item.isRemoved() && !item.hasPickUpDelay()) {
+                    item.playerTouch(userPlayer);
+                }
+            }
+            for (ExperienceOrb orb : level().getEntitiesOfClass(ExperienceOrb.class, getBoundingBox().inflate(3.5))) {
+                if (!orb.isRemoved()) {
+                    orb.playerTouch(userPlayer);
+                }
+            }
+        }
+
+        if (!level().isClientSide() && hasUser() && getUser() != null && !inversions.isEmpty()) {
+            LivingEntity user = getUser();
+            for (int i = 0; i < inversions.size(); i++) {
+                Inversion inversion = inversions.get(i);
+                int time = inversion.time;
+                inversion.time = time - 1;
+                if (time < 1) {
+                    LivingEntity target = inversion.entity;
+                    if (target != null && target.isAlive()) {
+                        Attacks.damage(this, inversion.damage, level().damageSources().mobAttack(user), target);
+                        if (inversion.slow) {
+                            target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 20, 1, true, false));
+                        }
+                    }
+                    inversions.remove(i);
+                    i--;
+                }
+            }
+        }
 
         if (!level().isClientSide() && isTimeStopWindupAirHold()) {
             boolean stillWindingUp = getCurrentMove() instanceof AbstractTimeStopMove<?, ?> tsMove
@@ -801,418 +875,13 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
         }
 
         if (level().isClientSide() && hasUser()) {
-            int skin = getSkin();
-            boolean customGlow = hasCustomGlowRgb();
-            Vector3f c = getAuraColor();
-            int packedColor;
-            if (customGlow) {
-                packedColor = getCustomGlowRgb();
-            } else if (skin == 4) {
-                // Absolute Abyss: pitch-black void dust with faint silver glints
-                packedColor = (tickCount % 6 == 0) ? 0xD8E0F4 : 0x0A0A10;
-            } else if (skin == 5) {
-                // Celestial Divinity: radiant solar gold alternating with pure marble white
-                packedColor = (tickCount % 4 == 0) ? 0xFFFDF2 : 0xFFD94A;
-            } else {
-                packedColor = ((int) (MthClamp01(c.x) * 255) << 16)
-                        | ((int) (MthClamp01(c.y) * 255) << 8)
-                        | (int) (MthClamp01(c.z) * 255);
-            }
-            Vec3 pos = position();
-
-            if (tickCount >= 1 && tickCount <= 24) {
-                spawnSkinSummonParticles(skin, customGlow, packedColor, pos);
-            }
-
-            final boolean suppressCenterDust = (isLocalFirstPersonView() && (getMoveStun() > 0 || blocking))
-                    || localPilotSqueezedPredicate.test(this);
-            if (tickCount % 2 == 0 && !suppressCenterDust) {
-                DustParticleOptions auraDust = new DustParticleOptions(packedColor, 1.15f);
-                double angle = (tickCount * 0.28) % (Math.PI * 2.0);
-                double r = 0.78;
-                level().addParticle(auraDust,
-                        pos.x + Math.cos(angle) * r,
-                        pos.y + 0.55 + (random.nextDouble() * 1.15),
-                        pos.z + Math.sin(angle) * r,
-                        0.0, 0.025, 0.0);
-            }
-            if (tickCount % 5 == 0 && !suppressCenterDust) {
-                var ambient = (skin == 4) ? ParticleTypes.SMOKE
-                        : (skin == 5 ? ParticleTypes.END_ROD : ParticleTypes.REVERSE_PORTAL);
-                level().addParticle(ambient,
-                        pos.x + (random.nextDouble() - 0.5) * 0.9,
-                        pos.y + 0.3 + random.nextDouble() * 1.4,
-                        pos.z + (random.nextDouble() - 0.5) * 0.9,
-                        0.0, skin == 5 ? 0.015 : 0.03, 0.0);
-            }
-            if (blocking) {
-                spawnBlockHaloParticles(skin, packedColor, pos);
-            } else if (getMoveStun() > 0) {
-                spawnCombatStateParticles(skin, packedColor, pos);
-            }
+            OriginParticleEffects.tickClientParticles(this, isLocalFirstPersonView(), localPilotSqueezedPredicate.test(this));
         }
-    }
-
-    private void spawnBlockHaloParticles(int skin, int packedColor, Vec3 pos) {
-        if (tickCount % 2 != 0) {
-            return;
-        }
-        final boolean firstPerson = isLocalFirstPersonView();
-        Vec3 fwd = getLookAngle();
-        Vec3 rightVec = horizontalRight(fwd);
-        Vec3 upVec = fwd.cross(rightVec).normalize();
-        Vec3 shieldCenter = pos.add(fwd.scale(0.88)).add(0.0, 1.18, 0.0);
-        DustParticleOptions haloDust = new DustParticleOptions(packedColor, firstPerson ? 0.68f : 1.10f);
-        final double radius = firstPerson ? 1.12 : 0.82;
-        double spin = tickCount * 0.14;
-        for (int i = 0; i < 8; i++) {
-            double ang = spin + i * (Math.PI * 2.0 / 8.0);
-            Vec3 p = shieldCenter
-                    .add(rightVec.scale(Math.cos(ang) * radius))
-                    .add(upVec.scale(Math.sin(ang) * radius));
-            level().addParticle(haloDust, p.x, p.y, p.z, fwd.x * 0.03, 0.01, fwd.z * 0.03);
-        }
-        if (!firstPerson && tickCount % 4 == 0) {
-            var core = (skin == 4) ? ParticleTypes.SMOKE
-                    : (skin == 5 ? ParticleTypes.END_ROD : ParticleTypes.REVERSE_PORTAL);
-            level().addParticle(core, shieldCenter.x, shieldCenter.y, shieldCenter.z, 0.0, 0.015, 0.0);
-        }
-    }
-
-    private void spawnCombatStateParticles(int skin, int packedColor, Vec3 pos) {
-        Vec3 fwd = getLookAngle();
-        Vec3 rightVec = horizontalRight(fwd);
-        int ms = getMoveStun();
-        var spark = (skin == 4) ? ParticleTypes.SOUL_FIRE_FLAME
-                : (skin == 5 ? ParticleTypes.END_ROD : ParticleTypes.CRIT);
-        var ambientBurst = (skin == 4) ? ParticleTypes.LARGE_SMOKE
-                : (skin == 5 ? ParticleTypes.END_ROD : ParticleTypes.REVERSE_PORTAL);
-
-        switch (getState()) {
-            case BARRAGE -> {
-                if (isLocalFirstPersonView()) {
-                    DustParticleOptions peripheralStreak = new DustParticleOptions(packedColor, 0.62f);
-                    double sideSign = (tickCount % 2 == 0) ? 1.0 : -1.0;
-                    double side = sideSign * (0.95 + random.nextDouble() * 0.40);
-                    double lift = 0.55 + random.nextDouble() * 0.50;
-                    double dist = 1.05 + random.nextDouble() * 0.55;
-                    level().addParticle(peripheralStreak,
-                            pos.x + fwd.x * dist + rightVec.x * side,
-                            pos.y + lift,
-                            pos.z + fwd.z * dist + rightVec.z * side,
-                            fwd.x * 0.45, fwd.y * 0.35, fwd.z * 0.45);
-                    if (tickCount % 2 == 0) {
-                        double sSide = -sideSign * (0.90 + random.nextDouble() * 0.40);
-                        level().addParticle(spark,
-                                pos.x + fwd.x * 1.25 + rightVec.x * sSide,
-                                pos.y + 0.65 + random.nextDouble() * 0.40,
-                                pos.z + fwd.z * 1.25 + rightVec.z * sSide,
-                                fwd.x * 0.50, fwd.y * 0.35 + 0.02, fwd.z * 0.50);
-                    }
-                    break;
-                }
-                DustParticleOptions punchStreak = new DustParticleOptions(packedColor, 1.18f);
-                for (int p = 0; p < 2; p++) {
-                    double side = ((p + tickCount) % 2 == 0 ? 1.0 : -1.0) * (0.45 + random.nextDouble() * 0.50);
-                    double lift = 0.80 + random.nextDouble() * 0.85;
-                    double dist = 1.05 + random.nextDouble() * 0.70;
-                    double px = pos.x + fwd.x * dist + rightVec.x * side;
-                    double py = pos.y + lift;
-                    double pz = pos.z + fwd.z * dist + rightVec.z * side;
-                    level().addParticle(punchStreak, px, py, pz,
-                            fwd.x * 0.48 + (random.nextDouble() - 0.5) * 0.05,
-                            fwd.y * 0.38 + (random.nextDouble() - 0.5) * 0.04,
-                            fwd.z * 0.48 + (random.nextDouble() - 0.5) * 0.05);
-                }
-                double sSide = (tickCount % 2 == 0 ? 0.5 : -0.5) * (0.5 + random.nextDouble() * 0.6);
-                level().addParticle(spark,
-                        pos.x + fwd.x * 1.35 + rightVec.x * sSide,
-                        pos.y + 0.85 + random.nextDouble() * 0.85,
-                        pos.z + fwd.z * 1.35 + rightVec.z * sSide,
-                        fwd.x * 0.55, fwd.y * 0.45 + 0.03, fwd.z * 0.55);
-                // Expanding air pressure rings ahead of fists
-                if (tickCount % 3 == 0) {
-                    Vec3 upVec = fwd.cross(rightVec).normalize();
-                    Vec3 ringCenter = pos.add(fwd.scale(1.18)).add(0.0, 1.15, 0.0);
-                    net.minecraft.core.particles.ParticleOptions airRing = (skin == 4) ? ParticleTypes.SMOKE
-                            : (skin == 5 ? ParticleTypes.END_ROD : new DustParticleOptions(0xF5EEFF, 0.78f));
-                    for (int i = 0; i < 8; i++) {
-                        double ang = i * (Math.PI * 2.0 / 8.0) + tickCount * 0.3;
-                        Vec3 radial = rightVec.scale(Math.cos(ang)).add(upVec.scale(Math.sin(ang)));
-                        Vec3 pt = ringCenter.add(radial.scale(0.58));
-                        level().addParticle(i % 2 == 0 ? punchStreak : airRing,
-                                pt.x, pt.y, pt.z,
-                                fwd.x * 0.34 + radial.x * 0.08,
-                                fwd.y * 0.30 + radial.y * 0.08,
-                                fwd.z * 0.34 + radial.z * 0.08);
-                    }
-                }
-                if (tickCount % 2 == 0) {
-                    double wSide = (random.nextBoolean() ? 1.0 : -1.0) * (0.65 + random.nextDouble() * 0.45);
-                    level().addParticle(ambientBurst,
-                            pos.x - fwd.x * 0.45 + rightVec.x * wSide,
-                            pos.y + 0.8 + random.nextDouble() * 0.9,
-                            pos.z - fwd.z * 0.45 + rightVec.z * wSide,
-                            -fwd.x * 0.14, 0.03, -fwd.z * 0.14);
-                }
-            }
-            case HEAVY, OVERWRITE -> {
-                final boolean fp = isLocalFirstPersonView();
-                Vec3 fistPos = pos.add(rightVec.scale(fp ? 0.92 : 0.62)).add(fwd.scale(fp ? 0.85 : 0.45)).add(0.0, fp ? 0.95 : 1.18, 0.0);
-                if (ms > 10) {
-                    // Charging energy arc converging onto the right fist
-                    DustParticleOptions chargeDust = new DustParticleOptions(packedColor, fp ? 0.65f : 1.40f);
-                    int arcCount = fp ? 3 : 5;
-                    for (int i = 0; i < arcCount; i++) {
-                        double ang = tickCount * 0.52 + i * (Math.PI * 2.0 / arcCount);
-                        Vec3 off = rightVec.scale(Math.cos(ang) * 0.45).add(0.0, Math.sin(ang) * 0.45, 0.0);
-                        Vec3 p = fistPos.add(off);
-                        level().addParticle(i == 0 ? spark : chargeDust, p.x, p.y, p.z,
-                                -off.x * 0.18, -off.y * 0.18, -off.z * 0.18);
-                    }
-                } else if (ms == 10 || ms == 9) {
-                    // Radial explosion at strike frame
-                    Vec3 burstCenter = pos.add(fwd.scale(1.45)).add(0.0, fp ? 0.88 : 1.05, 0.0);
-                    DustParticleOptions impactDust = new DustParticleOptions(packedColor, fp ? 0.72f : 1.85f);
-                    int burstCount = fp ? 10 : 16;
-                    for (int i = 0; i < burstCount; i++) {
-                        double ang = i * (Math.PI * 2.0 / burstCount);
-                        if (fp && Math.abs(Math.sin(ang)) < 0.35) {
-                            continue;
-                        }
-                        double rise = (i % 3 - 1) * 0.16;
-                        double dx = Math.cos(ang) * 0.38;
-                        double dz = Math.sin(ang) * 0.38;
-                        level().addParticle(i % 2 == 0 ? impactDust : spark,
-                                burstCenter.x, burstCenter.y, burstCenter.z, dx, rise, dz);
-                    }
-                } else {
-                    DustParticleOptions trailDust = new DustParticleOptions(packedColor, fp ? 0.60f : 1.25f);
-                    level().addParticle(trailDust, fistPos.x + fwd.x * 0.7, fistPos.y, fistPos.z + fwd.z * 0.7,
-                            fwd.x * 0.18, 0.02, fwd.z * 0.18);
-                }
-            }
-            case TIME_STOP, ULTIMATE -> {
-                Vec3 coreCenter = pos.add(0.0, 1.30, 0.0);
-                if (ms > 10) {
-                    // Particles pulled inward toward core during windup
-                    DustParticleOptions pullDust = new DustParticleOptions(packedColor, 1.45f);
-                    for (int i = 0; i < 8; i++) {
-                        double ang = tickCount * 0.38 + i * (Math.PI * 2.0 / 8.0);
-                        double r = 1.8 + (i % 2) * 0.85;
-                        double sy = (random.nextDouble() - 0.3) * 1.4;
-                        Vec3 spawn = coreCenter.add(Math.cos(ang) * r, sy, Math.sin(ang) * r);
-                        Vec3 vel = coreCenter.subtract(spawn).scale(0.18);
-                        level().addParticle(i % 3 == 0 ? ambientBurst : pullDust,
-                                spawn.x, spawn.y, spawn.z, vel.x, vel.y, vel.z);
-                    }
-                } else if (ms == 10 || ms == 9) {
-                    // Expanding dome shockwave on Time Stop snap
-                    DustParticleOptions domeDust = new DustParticleOptions(packedColor, 1.90f);
-                    for (int i = 0; i < 20; i++) {
-                        double ang = i * (Math.PI * 2.0 / 20.0);
-                        level().addParticle(i % 2 == 0 ? domeDust : spark,
-                                coreCenter.x, coreCenter.y - 0.15, coreCenter.z,
-                                Math.cos(ang) * 0.45, 0.05, Math.sin(ang) * 0.45);
-                        if (i % 2 == 0) {
-                            level().addParticle(ambientBurst,
-                                    coreCenter.x, coreCenter.y, coreCenter.z,
-                                    Math.cos(ang) * 0.30, 0.28, Math.sin(ang) * 0.30);
-                        }
-                    }
-                }
-            }
-            case GRAB, SPECIAL3 -> {
-                final boolean fp = isLocalFirstPersonView();
-                // Double-helix vacuum spiral in front of Origin (pushed outward & scaled down in 1st person)
-                Vec3 focus = pos.add(fwd.scale(1.40)).add(0.0, fp ? 0.90 : 1.05, 0.0);
-                Vec3 upVec = fwd.cross(rightVec).normalize();
-                DustParticleOptions spiralDust = new DustParticleOptions(packedColor, fp ? 0.60f : 1.30f);
-                for (int arm = 0; arm < 2; arm++) {
-                    for (int step = 0; step < 3; step++) {
-                        double ang = tickCount * 0.65 + arm * Math.PI + step * 0.7;
-                        double r = (fp ? 0.98 : 0.78) - step * 0.14;
-                        Vec3 radial = rightVec.scale(Math.cos(ang) * r).add(upVec.scale(Math.sin(ang) * r));
-                        Vec3 p = focus.add(radial).add(fwd.scale((step - 1) * 0.25));
-                        level().addParticle((!fp && arm == 0 && step == 0) ? ambientBurst : spiralDust,
-                                p.x, p.y, p.z,
-                                -radial.x * 0.14, -radial.y * 0.14, -radial.z * 0.14);
-                    }
-                }
-            }
-            case GRAB_HIT -> {
-                if (ms > 8) {
-                    Vec3 hoist = pos.add(fwd.scale(0.85)).add(0.0, 1.95, 0.0);
-                    DustParticleOptions hoistDust = new DustParticleOptions(packedColor, 1.40f);
-                    for (int i = 0; i < 4; i++) {
-                        double ang = tickCount * 0.6 + i * (Math.PI * 0.5);
-                        level().addParticle(hoistDust,
-                                hoist.x + Math.cos(ang) * 0.55, hoist.y, hoist.z + Math.sin(ang) * 0.55,
-                                0.0, -0.06, 0.0);
-                    }
-                } else if (ms == 8 || ms == 7) {
-                    DustParticleOptions slamDust = new DustParticleOptions(packedColor, 1.85f);
-                    for (int i = 0; i < 18; i++) {
-                        double ang = i * (Math.PI * 2.0 / 18.0);
-                        level().addParticle(i % 2 == 0 ? slamDust : spark,
-                                pos.x + Math.cos(ang) * 0.4, pos.y + 0.25, pos.z + Math.sin(ang) * 0.4,
-                                Math.cos(ang) * 0.42, 0.12, Math.sin(ang) * 0.42);
-                    }
-                }
-            }
-            default -> {
-                final boolean fp = isLocalFirstPersonView();
-                DustParticleOptions slashDust = new DustParticleOptions(packedColor, fp ? 0.62f : 1.35f);
-                for (int p = 0; p < 2; p++) {
-                    double side = (p == 0 ? 1.0 : -1.0) * ((fp ? 0.85 : 0.35) + random.nextDouble() * 0.35);
-                    double lift = (fp ? 0.55 : 0.75) + random.nextDouble() * (fp ? 0.45 : 0.90);
-                    level().addParticle(slashDust,
-                            pos.x + fwd.x * 0.95 + rightVec.x * side,
-                            pos.y + lift,
-                            pos.z + fwd.z * 0.95 + rightVec.z * side,
-                            fwd.x * 0.20, 0.03, fwd.z * 0.20);
-                }
-                if (!fp && tickCount % 2 == 0) {
-                    level().addParticle(ambientBurst,
-                            pos.x + fwd.x * 1.15, pos.y + 1.05, pos.z + fwd.z * 1.15,
-                            fwd.x * 0.12, 0.02, fwd.z * 0.12);
-                }
-            }
-        }
-    }
-
-    private static Vec3 horizontalRight(Vec3 fwd) {
-        Vec3 r = new Vec3(-fwd.z, 0.0, fwd.x);
-        if (r.lengthSqr() < 1.0E-4) {
-            return new Vec3(1.0, 0.0, 0.0);
-        }
-        return r.normalize();
-    }
-
-    private void spawnSkinSummonParticles(int skin, boolean customGlow, int packedColor, Vec3 pos) {
-        float progress = tickCount / 24.0f;
-        switch (skin) {
-            case 4 -> {
-                // Absolute Abyss: expanding ground wave of dark smoke, ink, and crisp silver glints
-                double radius = 0.55 + tickCount * 0.13;
-                int ringColor = customGlow ? packedColor : 0x07070D;
-                DustParticleOptions darkWave = new DustParticleOptions(ringColor, 1.85f);
-                for (int i = 0; i < 10; i++) {
-                    double ang = (i * (Math.PI * 2.0 / 10.0)) + tickCount * 0.18;
-                    double px = pos.x + Math.cos(ang) * radius;
-                    double pz = pos.z + Math.sin(ang) * radius;
-                    level().addParticle(darkWave, px, pos.y + 0.18 + (i % 2) * 0.22, pz,
-                            Math.cos(ang) * 0.04, 0.02, Math.sin(ang) * 0.04);
-                    if (i % 2 == 0) {
-                        level().addParticle(ParticleTypes.LARGE_SMOKE, px, pos.y + 0.25, pz,
-                                Math.cos(ang) * 0.05, 0.03, Math.sin(ang) * 0.05);
-                    }
-                    if (tickCount % 3 == 0) {
-                        level().addParticle(ParticleTypes.SQUID_INK, px * 0.3 + pos.x * 0.7, pos.y + 0.4 + random.nextDouble(), pz * 0.3 + pos.z * 0.7,
-                                0.0, 0.03, 0.0);
-                    }
-                }
-                if (tickCount == 2 || tickCount == 10) {
-                    int glint = customGlow ? packedColor : 0xDCE6FF;
-                    DustParticleOptions silverFlash = new DustParticleOptions(glint, 1.6f);
-                    for (int i = 0; i < 12; i++) {
-                        double ang = i * (Math.PI * 2.0 / 12.0);
-                        level().addParticle(silverFlash,
-                                pos.x + Math.cos(ang) * 1.15, pos.y + 1.1, pos.z + Math.sin(ang) * 1.15,
-                                0.0, 0.06, 0.0);
-                    }
-                }
-            }
-            case 5 -> {
-                // Celestial Divinity: rising golden & marble-white light pillar with ascending halo rings
-                int goldColor = customGlow ? packedColor : 0xFFD94A;
-                int whiteColor = customGlow ? packedColor : 0xFFFDF2;
-                DustParticleOptions goldDust = new DustParticleOptions(goldColor, 1.65f);
-                DustParticleOptions whiteDust = new DustParticleOptions(whiteColor, 1.45f);
-                for (int yStep = 0; yStep < 4; yStep++) {
-                    double h = (yStep * 0.9) + (progress * 1.2);
-                    double ang = (tickCount * 0.45) + (yStep * 1.1);
-                    level().addParticle(ParticleTypes.END_ROD,
-                            pos.x + Math.cos(ang) * 0.55, pos.y + 0.2 + h, pos.z + Math.sin(ang) * 0.55,
-                            0.0, 0.07, 0.0);
-                    level().addParticle(yStep % 2 == 0 ? goldDust : whiteDust,
-                            pos.x - Math.cos(ang) * 0.75, pos.y + 0.15 + h, pos.z - Math.sin(ang) * 0.75,
-                            0.0, 0.05, 0.0);
-                }
-                for (int i = 0; i < 8; i++) {
-                    double ang = i * (Math.PI * 2.0 / 8.0) + tickCount * 0.2;
-                    double r = 0.7 + Math.sin(progress * Math.PI) * 0.9;
-                    level().addParticle(goldDust, pos.x + Math.cos(ang) * r, pos.y + 0.18, pos.z + Math.sin(ang) * r, 0.0, 0.04, 0.0);
-                    level().addParticle(whiteDust, pos.x + Math.cos(ang) * (r * 0.65), pos.y + 2.55, pos.z + Math.sin(ang) * (r * 0.65), 0.0, 0.02, 0.0);
-                }
-                if (tickCount == 2 || tickCount == 8) {
-                    for (int i = 0; i < 10; i++) {
-                        double ang = i * (Math.PI * 2.0 / 10.0);
-                        level().addParticle(ParticleTypes.TOTEM_OF_UNDYING,
-                                pos.x + Math.cos(ang) * 0.85, pos.y + 1.2, pos.z + Math.sin(ang) * 0.85,
-                                Math.cos(ang) * 0.12, 0.15, Math.sin(ang) * 0.12);
-                    }
-                }
-            }
-            case 1 -> {
-                DustParticleOptions crimsonDust = new DustParticleOptions(packedColor, 1.5f);
-                for (int i = 0; i < 6; i++) {
-                    double ang = (i * (Math.PI * 2.0 / 6.0)) + tickCount * 0.3;
-                    double r = 0.6 + progress * 1.0;
-                    level().addParticle(crimsonDust, pos.x + Math.cos(ang) * r, pos.y + 0.35 + (i % 3) * 0.55, pos.z + Math.sin(ang) * r,
-                            0.0, 0.04, 0.0);
-                    if (i % 2 == 0) {
-                        level().addParticle(ParticleTypes.FLAME, pos.x + Math.cos(ang) * r, pos.y + 0.25, pos.z + Math.sin(ang) * r,
-                                Math.cos(ang) * 0.03, 0.05, Math.sin(ang) * 0.03);
-                    }
-                }
-            }
-            case 2 -> {
-                DustParticleOptions cyanDust = new DustParticleOptions(packedColor, 1.45f);
-                for (int i = 0; i < 6; i++) {
-                    double ang = (i * (Math.PI * 2.0 / 6.0)) - tickCount * 0.35;
-                    double r = 0.5 + progress * 1.1;
-                    level().addParticle(cyanDust, pos.x + Math.cos(ang) * r, pos.y + 0.4 + progress * 1.6, pos.z + Math.sin(ang) * r,
-                            0.0, 0.03, 0.0);
-                    if (i % 2 == 0) {
-                        level().addParticle(ParticleTypes.SOUL_FIRE_FLAME, pos.x + Math.cos(ang) * 0.8, pos.y + 0.3, pos.z + Math.sin(ang) * 0.8,
-                                0.0, 0.05, 0.0);
-                    }
-                }
-            }
-            case 3 -> {
-                DustParticleOptions goldDust = new DustParticleOptions(packedColor, 1.55f);
-                for (int i = 0; i < 4; i++) {
-                    double ang = (i * (Math.PI / 2.0)) + tickCount * 0.15;
-                    level().addParticle(goldDust, pos.x + Math.cos(ang) * 0.95, pos.y + progress * 2.4, pos.z + Math.sin(ang) * 0.95,
-                            0.0, 0.05, 0.0);
-                    level().addParticle(ParticleTypes.ENCHANT, pos.x + Math.cos(ang) * 1.0, pos.y + 0.4 + progress * 1.8, pos.z + Math.sin(ang) * 1.0,
-                            0.0, 0.08, 0.0);
-                }
-            }
-            default -> {
-                DustParticleOptions violetDust = new DustParticleOptions(packedColor, 1.45f);
-                for (int i = 0; i < 6; i++) {
-                    double ang = (i * (Math.PI / 3.0)) + tickCount * 0.35;
-                    double r = 0.65 + (1.0 - progress) * 0.7;
-                    level().addParticle(violetDust, pos.x + Math.cos(ang) * r, pos.y + 0.25 + progress * 2.0, pos.z + Math.sin(ang) * r,
-                            0.0, 0.04, 0.0);
-                    if (i % 2 == 0) {
-                        level().addParticle(ParticleTypes.REVERSE_PORTAL, pos.x + Math.cos(ang) * 1.1, pos.y + 0.2, pos.z + Math.sin(ang) * 1.1,
-                                0.0, 0.06, 0.0);
-                    }
-                }
-            }
-        }
-    }
-
-    private static float MthClamp01(float v) {
-        return Math.max(0.0f, Math.min(1.0f, v));
     }
 
     @Override
     public void desummon() {
-        if (getFlightTime() > 0) {
+        if (entityData.get(FLIGHT_TIME) > 0) {
             setFlightTime(0);
             if (hasUser() && getUserOrThrow() instanceof Player player && !player.isCreative() && !player.isSpectator()) {
                 player.getAbilities().flying = false;
@@ -1228,6 +897,8 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
             return;
         }
         setTimeStopWindupAirHold(false);
+        OriginTimeAccelSupport.cleanup(getUser(), wasAccelStepBoosted);
+        wasAccelStepBoosted = false;
         syncUserSynergyAttributes(getUser(), false);
         if (playSound && !level().isClientSide()) {
             float pitch = switch (getSkin()) {
@@ -1311,6 +982,8 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
     @Override
     public void remove(@NonNull RemovalReason reason) {
+        OriginTimeAccelSupport.cleanup(getUser(), wasAccelStepBoosted);
+        wasAccelStepBoosted = false;
         syncUserSynergyAttributes(getUser(), false);
         if (getUser() instanceof Player player && player.getAbilities().flying && !player.isCreative() && !player.isSpectator()) {
             Abilities abilities = player.getAbilities();
@@ -1375,12 +1048,24 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
 
     @Override
     public int getFlightTime() {
-        return entityData.get(FLIGHT_TIME);
+        return isSovereignFlight() ? Math.max(20, entityData.get(FLIGHT_TIME)) : entityData.get(FLIGHT_TIME);
     }
 
     @Override
     public void setFlightTime(int time) {
         entityData.set(FLIGHT_TIME, time);
+    }
+
+    @Override
+    public boolean shouldForceHoverOnAirborne() {
+        return entityData.get(FLIGHT_TIME) > 0;
+    }
+
+    @Override
+    public void addInversion(LivingEntity target, int time, float damage, boolean slow) {
+        if (target != null) {
+            inversions.add(new Inversion(time, damage, target, slow));
+        }
     }
 
     @Override
@@ -1539,5 +1224,19 @@ public class OriginEntity extends StandEntity<OriginEntity, OriginEntity.State>
     @Override
     public State getBlockState() {
         return State.BLOCK;
+    }
+
+    private static final class Inversion {
+        private int time;
+        private final float damage;
+        private final LivingEntity entity;
+        private final boolean slow;
+
+        private Inversion(int time, float damage, LivingEntity entity, boolean slow) {
+            this.time = time;
+            this.damage = damage;
+            this.entity = entity;
+            this.slow = slow;
+        }
     }
 }

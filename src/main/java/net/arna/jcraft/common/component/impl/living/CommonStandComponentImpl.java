@@ -40,6 +40,10 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
     @Getter
     private int originGlowRgb = -1;
     private final OriginProfile[] originProfiles = new OriginProfile[OriginProfile.MAX_PROFILES];
+    @Getter
+    private boolean originSovereignFlight = false;
+    @Getter
+    private boolean originSafeBase = false;
 
     protected CommonStandComponentImpl(final Entity entity) {
         this.entity = entity;
@@ -229,6 +233,24 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
         }
     }
 
+    @Override
+    public void setOriginSovereignFlight(final boolean enabled) {
+        if (this.originSovereignFlight != enabled) {
+            this.originSovereignFlight = enabled;
+            originLoadoutVersion++;
+            sync(entity);
+        }
+    }
+
+    @Override
+    public void setOriginSafeBase(final boolean enabled) {
+        if (this.originSafeBase != enabled) {
+            this.originSafeBase = enabled;
+            originLoadoutVersion++;
+            sync(entity);
+        }
+    }
+
     public void readFromNbt(final @NonNull CompoundTag tag) {
         type = StandTypeUtil.readFromNBT(tag, "Type");
         skin = tag.getIntOr("Skin", 0);
@@ -255,6 +277,8 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
                 originProfiles[i] = OriginProfile.fromNbt(pTag);
             }
         }
+        originSovereignFlight = tag.getBooleanOr("OriginSovereignFlight", false);
+        originSafeBase = tag.getBooleanOr("OriginSafeBase", false);
         originLoadoutVersion++;
     }
 
@@ -282,6 +306,12 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
         }
         if (!profilesTag.isEmpty()) {
             tag.put("OriginProfiles", profilesTag);
+        }
+        if (originSovereignFlight) {
+            tag.putBoolean("OriginSovereignFlight", true);
+        }
+        if (originSafeBase) {
+            tag.putBoolean("OriginSafeBase", true);
         }
     }
 
@@ -320,6 +350,8 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
                 originProfiles[idx] = prof;
             }
         }
+        originSovereignFlight = buf.readBoolean();
+        originSafeBase = buf.readBoolean();
         originLoadoutVersion++;
     }
 
@@ -353,5 +385,7 @@ public abstract class CommonStandComponentImpl implements CommonStandComponent {
                 originProfiles[i].writeBuf(buf);
             }
         }
+        buf.writeBoolean(originSovereignFlight);
+        buf.writeBoolean(originSafeBase);
     }
 }

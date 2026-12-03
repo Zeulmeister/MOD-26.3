@@ -107,9 +107,10 @@ public final class JCraftConfigScreen extends Screen {
                 () -> {
                     boolean canEdit = canEditServerConfig();
                     return List.of(
-                            new ButtonSpec(Component.translatable("jcraft.config.preset.coop").getString(), 39, this::applyCoopPreset, canEdit),
-                            new ButtonSpec(Component.translatable("jcraft.config.preset.pvp").getString(), 37, this::applyPvpPreset, canEdit),
-                            new ButtonSpec(Component.translatable("jcraft.config.preset.chaos").getString(), 42, this::applyChaosPreset, canEdit)
+                            new ButtonSpec(Component.translatable("jcraft.config.preset.solo").getString(), 30, this::applySoloPreset, canEdit),
+                            new ButtonSpec(Component.translatable("jcraft.config.preset.coop").getString(), 30, this::applyCoopPreset, canEdit),
+                            new ButtonSpec(Component.translatable("jcraft.config.preset.pvp").getString(), 26, this::applyPvpPreset, canEdit),
+                            new ButtonSpec(Component.translatable("jcraft.config.preset.chaos").getString(), 30, this::applyChaosPreset, canEdit)
                     );
                 }
         ));
@@ -119,6 +120,7 @@ public final class JCraftConfigScreen extends Screen {
         rows.add(serverTicks(JServerConfig.SPTW_TIME_STOP_DURATION, 5, 20, 1200));
         rows.add(serverTicks(JServerConfig.STW_TIME_STOP_DURATION, 5, 20, 1200));
         rows.add(serverTicks(JServerConfig.TWOH_TIME_STOP_DURATION, 5, 20, 1200));
+        rows.add(serverTicks(JServerConfig.ORIGIN_TIME_STOP_DURATION, 5, 20, 1200));
         rows.add(serverTicks(JServerConfig.KC_TIME_ERASURE_DURATION, 5, 20, 1200));
         rows.add(serverTicks(JServerConfig.MIH_TIME_ACCELERATION_DURATION, 20, 100, 3600));
         rows.add(serverTicks(JServerConfig.CMOON_UTIL_DURATION, 20, 100, 3600));
@@ -174,6 +176,7 @@ public final class JCraftConfigScreen extends Screen {
         rows.add(serverBool(JServerConfig.STAND_USER_SIGHT));
         rows.add(serverBool(JServerConfig.CREAM_VOID_VISIBLE));
         rows.add(serverBool(JServerConfig.SPAWNER_STANDS));
+        rows.add(serverBool(JServerConfig.ORIGIN_SANDBOX_MODE));
         rows.add(serverBool(JServerConfig.ORIGIN_FREE_BINDS));
         rows.add(serverInt(JServerConfig.ORIGIN_MAX_ULTIMATES, 1, 2, 0, 9));
         return rows;
@@ -555,6 +558,22 @@ public final class JCraftConfigScreen extends Screen {
         dirtyServerOptions.add(opt);
     }
 
+    private void applySoloPreset() {
+        setServerBool(JServerConfig.ENABLE_IPS, true);
+        setServerBool(JServerConfig.SURVIVAL_CDC, true);
+        setServerBool(JServerConfig.ENABLE_FRIENDLY_FIRE, false);
+        setServerFloat(JServerConfig.STAND_DAMAGE_MULTIPLIER, 1.0f);
+        setServerFloat(JServerConfig.COOLDOWN_MULTIPLIER, 1.0f);
+        setServerBool(JServerConfig.HEALTH_TO_DAMAGE_SCALING, true);
+        setServerBool(JServerConfig.KILL_VAMPIRISM, false);
+        setServerBool(JServerConfig.DISABLE_COMBAT_ELYTRA, false);
+        setServerBool(JServerConfig.MINING_BARRAGE, true);
+        setServerBool(JServerConfig.ENABLE_HITSTOP, true);
+        setServerBool(JServerConfig.ORIGIN_SANDBOX_MODE, true);
+        setServerBool(JServerConfig.ORIGIN_FREE_BINDS, true);
+        setServerInt(JServerConfig.ORIGIN_MAX_ULTIMATES, 9);
+    }
+
     private void applyCoopPreset() {
         setServerBool(JServerConfig.ENABLE_IPS, true);
         setServerBool(JServerConfig.SURVIVAL_CDC, true);
@@ -565,6 +584,7 @@ public final class JCraftConfigScreen extends Screen {
         setServerBool(JServerConfig.KILL_VAMPIRISM, false);
         setServerBool(JServerConfig.DISABLE_COMBAT_ELYTRA, true);
         setServerBool(JServerConfig.MINING_BARRAGE, false);
+        setServerBool(JServerConfig.ORIGIN_SANDBOX_MODE, false);
     }
 
     private void applyPvpPreset() {
@@ -576,6 +596,7 @@ public final class JCraftConfigScreen extends Screen {
         setServerBool(JServerConfig.HEALTH_TO_DAMAGE_SCALING, true);
         setServerBool(JServerConfig.KILL_VAMPIRISM, true);
         setServerBool(JServerConfig.DISABLE_COMBAT_ELYTRA, true);
+        setServerBool(JServerConfig.ORIGIN_SANDBOX_MODE, false);
     }
 
     private void applyChaosPreset() {
@@ -587,9 +608,17 @@ public final class JCraftConfigScreen extends Screen {
         setServerBool(JServerConfig.HEALTH_TO_DAMAGE_SCALING, false);
         setServerBool(JServerConfig.KILL_VAMPIRISM, true);
         setServerBool(JServerConfig.MINING_BARRAGE, true);
+        setServerBool(JServerConfig.ORIGIN_SANDBOX_MODE, true);
     }
 
     private String detectActivePresetLabel() {
+        if (JServerConfig.ORIGIN_SANDBOX_MODE.getValue()
+                && JServerConfig.MINING_BARRAGE.getValue()
+                && !JServerConfig.DISABLE_COMBAT_ELYTRA.getValue()
+                && !JServerConfig.ENABLE_FRIENDLY_FIRE.getValue()
+                && Math.abs(JServerConfig.COOLDOWN_MULTIPLIER.getValue() - 1.0f) < 0.01f) {
+            return Component.translatable("jcraft.config.preset.solo").getString();
+        }
         if (JServerConfig.ENABLE_IPS.getValue()
                 && JServerConfig.SURVIVAL_CDC.getValue()
                 && !JServerConfig.ENABLE_FRIENDLY_FIRE.getValue()

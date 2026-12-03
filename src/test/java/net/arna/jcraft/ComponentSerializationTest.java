@@ -105,6 +105,8 @@ class ComponentSerializationTest {
         sender.readFromNbt(tag);
         sender.setOriginSlot(MoveClass.LIGHT, "jcraft:test_skill");
         sender.setOriginGlowRgb(0x123456);
+        sender.setOriginSovereignFlight(true);
+        sender.setOriginSafeBase(true);
         sender.saveOriginProfile(2, "Test");
         sync(sender, receiver);
         assertEquals(1, receiver.getOriginLoadoutVersion());
@@ -112,7 +114,39 @@ class ComponentSerializationTest {
         assertTrue(receiver.isTagged());
         assertEquals(sender.getOriginLoadout(), receiver.getOriginLoadout());
         assertEquals(sender.getOriginGlowRgb(), receiver.getOriginGlowRgb());
+        assertTrue(receiver.isOriginSovereignFlight());
+        assertTrue(receiver.isOriginSafeBase());
         assertEquals(sender.getOriginProfile(2), receiver.getOriginProfile(2));
+    }
+
+    @Test
+    void originTogglesSyncAndPersistAndTossProtectionWorks() {
+        var sender = new StandComponentImpl(null) {
+            @Override public void sync(Entity entity) {}
+        };
+        var receiver = new StandComponentImpl(null);
+        sender.setOriginSovereignFlight(true);
+        sender.setOriginSafeBase(true);
+        sync(sender, receiver);
+        assertTrue(receiver.isOriginSovereignFlight());
+        assertTrue(receiver.isOriginSafeBase());
+
+        var tag = new CompoundTag();
+        sender.writeToNbt(tag);
+        assertTrue(tag.getBooleanOr("OriginSovereignFlight", false));
+        assertTrue(tag.getBooleanOr("OriginSafeBase", false));
+        tag.remove("Type");
+        var loaded = new StandComponentImpl(null);
+        loaded.readFromNbt(tag);
+        assertTrue(loaded.isOriginSovereignFlight());
+        assertTrue(loaded.isOriginSafeBase());
+
+        assertTrue(net.arna.jcraft.common.util.JUtils.isProtectedFromToss(new ItemStack(Items.DIAMOND_PICKAXE)));
+        assertTrue(net.arna.jcraft.common.util.JUtils.isProtectedFromToss(new ItemStack(Items.SHULKER_BOX)));
+        assertTrue(net.arna.jcraft.common.util.JUtils.isProtectedFromToss(new ItemStack(Items.TOTEM_OF_UNDYING)));
+        assertTrue(net.arna.jcraft.common.util.JUtils.isProtectedFromToss(new ItemStack(Items.NETHER_STAR)));
+        assertFalse(net.arna.jcraft.common.util.JUtils.isProtectedFromToss(new ItemStack(Items.COBBLESTONE)));
+        assertFalse(net.arna.jcraft.common.util.JUtils.isProtectedFromToss(new ItemStack(Items.ARROW)));
     }
 
     @Test
